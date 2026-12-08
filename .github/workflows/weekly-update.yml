@@ -13,6 +13,8 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      TZ: Europe/Brussels   # logtijden in Belgische tijd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
