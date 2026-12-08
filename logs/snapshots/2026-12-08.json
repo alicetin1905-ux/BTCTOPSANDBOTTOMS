@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08T23:30:16+01:00",
+ "generated": "2026-12-08T23:32:25+01:00",
  "source": "blockchain.info — gemiddelde dagprijs (USD) over grote beurzen",
  "first_date": "2010-08-18",
  "last_date": "2026-12-08",
@@ -447,8 +447,8 @@
     "price": 40769.5
    },
    "blocks_remaining": 70655,
-   "est_date_current_speed": "2028-04-11",
-   "avg_block_seconds": 600.0
+   "est_date_current_speed": "2028-05-13",
+   "avg_block_seconds": 638.8
   }
  ],
  "cycles": [
@@ -514,5 +514,5 @@
   }
  ],
  "window_days": 500,
- "bybit_low_source": "live"
+ "bybit_low_source": "cache"
 }
