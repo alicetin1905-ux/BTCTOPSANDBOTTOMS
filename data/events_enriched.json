@@ -376,12 +376,92 @@
   "change_30d": -15.9
  },
  {
+  "date": "2025-11-21",
+  "type": "neg",
+  "title": "BTC onder $85.000",
+  "text": "Eerste keer sinds april: hoop op Fed-renteverlaging vervaagt, ~$1 mld ETF-uitstroom op één dag ($3,5 mld in november), $1,7 mld liquidaties en een verkoopgolf in tech/AI. BTC wist zijn winst van 2025 uit.",
+  "price": 86467.0,
+  "change_30d": 2.2
+ },
+ {
+  "date": "2026-01-14",
+  "type": "pos",
+  "title": "Rally naar $97.000",
+  "text": "BTC als 'veilige haven' na het strafonderzoek naar Fed-voorzitter Powell; Senaat werkt aan de crypto-marktwet en ETF's halen weer honderden miljoenen per dag binnen. Hoogste koers van 2026.",
+  "price": 95334.0,
+  "change_30d": -30.6
+ },
+ {
+  "date": "2026-02-05",
+  "type": "neg",
+  "title": "Hefboomcrash naar ~$63.000",
+  "text": "Meer dan $2,5 mld aan futures-posities binnen enkele uren weggevaagd, samen met ETF-uitstroom en verkopende miners. Bodem rond $63.000 op 6 februari.",
+  "price": 73004.0,
+  "change_30d": -6.7
+ },
+ {
+  "date": "2026-02-24",
+  "type": "neg",
+  "title": "Wereldwijde heffing van 15%",
+  "text": "Trump kondigt een algemene importheffing van 15% aan; BTC zakt opnieuw onder $63.000.",
+  "price": 64620.0,
+  "change_30d": 10.3
+ },
+ {
+  "date": "2026-06-01",
+  "type": "neg",
+  "title": "Strategy verkoopt BTC",
+  "text": "Strategy (Saylor) verkoopt voor het eerst sinds 2022 bitcoin (32 BTC, ~$2,5 mln) om dividenden op preferente aandelen te betalen. Klein bedrag, maar het 'never sell'-verhaal krijgt een deuk; BTC zakt onder $72.000.",
+  "price": 73571.0,
+  "change_30d": -20.4
+ },
+ {
+  "date": "2026-06-05",
+  "type": "neg",
+  "title": "BTC onder $60.000",
+  "text": "Laagste koers sinds oktober 2024: Strategy wordt verkoper, recorduitstroom uit ETF's richting AI-aandelen en een strengere Fed.",
+  "price": 63813.0,
+  "change_30d": -1.1
+ },
+ {
+  "date": "2026-08-21",
+  "type": "pos",
+  "title": "Herstel naar $80.000",
+  "text": "VS-Treasury breidt terugkoop van langlopende obligaties uit, zwakkere dollar, ~$1,9 mld ETF-instroom in één week en >$4 mld aan short-liquidaties. Hoogste koers sinds mei.",
+  "price": 73025.0,
+  "change_30d": 11.3
+ },
+ {
+  "date": "2026-09-16",
+  "type": "neg",
+  "title": "Fed verhoogt rente",
+  "text": "Eerste renteverhoging sinds 2023 (+0,25% naar 3,75–4,00%). Werd verwacht: BTC blijft rond $76.000, maar de Fed wijst op meer verhogingen.",
+  "price": 75609.0,
+  "change_30d": 8.6
+ },
+ {
+  "date": "2026-09-21",
+  "type": "pos",
+  "title": "BTC kort boven $86.000",
+  "text": "Hoogste koers sinds januari: dalende olieprijs en rente, bijna $1 mld ETF-instroom op één dag en ~$750 mln short-liquidaties. Het herstel houdt niet stand.",
+  "price": 81136.0,
+  "change_30d": 2.2
+ },
+ {
   "date": "2026-10-29",
   "type": "neg",
   "title": "Binance gehackt (~$6,3 mld)",
   "text": "Grootste crypto-hack ooit. Volgens de FBI zit Noord-Korea erachter (groep 'TraderTraitor'), via een Binance-medewerker die met een nep-vacature werd misleid. Opnames lagen stil tot 1 november; Binance dekt de verliezen zelf en ~$3 mld werd bevroren.",
   "price": 81275.0,
   "change_30d": -26.3
+ },
+ {
+  "date": "2026-11-20",
+  "type": "neg",
+  "title": "AI-aandelen crashen, BTC onder $60.000",
+  "text": "Nasdaq −5,3% en Nvidia −14%, recorduitstroom uit IBIT ($541 mln) en Fed-notulen die op verdere renteverhogingen wijzen. Eerste keer onder $60.000 sinds juli.",
+  "price": 61894.0,
+  "change_30d": null
  },
  {
   "date": "2026-12-02",
