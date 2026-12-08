@@ -48,6 +48,9 @@ SECONDARY_DD = 0.25          # tussentijdse ATH: daarna >= 25% gedaald voor nieu
 BIG_MOVE = 0.15              # weekbeweging >= 15% wordt gelogd als 'grote beweging'
 
 UA = {"User-Agent": "btc-cycle-tracker/1.0"}
+# Huidige cyclusbodem: echte intraday-low van de Bybit perpetual (BTCUSDT.P)
+BYBIT_KLINE = "https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&start={start}&limit=1000"
+BYBIT_CACHE = DATA / "bybit_low.json"   # laatste geslaagde waarde (Bybit blokkeert o.a. Amerikaanse servers)
 
 
 # ---------------------------------------------------------------- helpers
@@ -335,6 +338,53 @@ def big_moves(series, since: date | None):
     return out
 
 
+def bybit_low_since(top: date):
+    """Laagste intraday-prijs van BTCUSDT.P (Bybit) vanaf de dag na de top."""
+    start = int(datetime(top.year, top.month, top.day, tzinfo=timezone.utc).timestamp() * 1000) + 86_400_000
+    rows = []
+    while True:
+        lst = fetch_json(BYBIT_KLINE.format(start=start))["result"]["list"]
+        rows += lst
+        if len(lst) < 1000:
+            break
+        start = max(int(r[0]) for r in lst) + 86_400_000
+    if not rows:
+        return None
+    r = min(rows, key=lambda r: float(r[3]))
+    return dict(date=d2s(datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date()), price=round(float(r[3]), 1))
+
+
+def apply_bybit_low(bottoms, aths, last_day):
+    """Vervang de bodem van de huidige cyclus door de Bybit .P-low. Geeft 'live', 'cache' of None terug."""
+    if not bottoms:
+        return None
+    b = bottoms[-1]
+    top = s2d(b["after_top"])
+    bl, src = None, None
+    try:
+        bl = bybit_low_since(top)
+        if bl:
+            src = "live"
+            BYBIT_CACHE.write_text(json.dumps(dict(after_top=b["after_top"], **bl)))
+    except Exception:
+        bl = None
+    if bl is None and BYBIT_CACHE.exists():
+        c = json.loads(BYBIT_CACHE.read_text())
+        if c.get("after_top") == b["after_top"]:
+            bl, src = dict(date=c["date"], price=c["price"]), "cache"
+    if not bl or (src == "cache" and b["price"] < bl["price"]):
+        return None  # daggemiddelde ligt al lager dan de bewaarde Bybit-low
+    top_price = next(a["price"] for a in aths if a["date"] == b["after_top"])
+    d = s2d(bl["date"])
+    b.update(date=bl["date"], price=bl["price"], drawdown=round((1 - bl["price"] / top_price) * 100, 1),
+             days_from_top=(d - top).days, confirmed=(last_day - d).days >= 180,
+             source="Bybit BTCUSDT.P (intraday)")
+    for a in aths:
+        if a["date"] == b["after_top"]:
+            a.update(low=b["price"], low_date=b["date"], max_drawdown=b["drawdown"])
+    return src
+
+
 # ---------------------------------------------------------------- main
 def main() -> int:
     DATA.mkdir(exist_ok=True); LOGS.mkdir(exist_ok=True); SNAP.mkdir(exist_ok=True)
@@ -362,7 +412,15 @@ def main() -> int:
     aths = find_aths(series)
     cycle_tops = [a for a in aths if a["kind"] == "cycle"]
     bottoms = find_cycle_bottoms(series, cycle_tops)
+    bybit_src = apply_bybit_low(bottoms, aths, series[-1][0])
     halvings = halving_windows(series, idx, height, avg_block)
+    if bybit_src:  # laagste punt in het halvingvenster ook op de Bybit-low zetten
+        b = bottoms[-1]
+        for h in halvings:
+            wl = h.get("window_low")
+            hd = s2d(h["date"])
+            if wl and hd - timedelta(days=WINDOW) <= s2d(b["date"]) <= hd + timedelta(days=WINDOW) and b["price"] < wl["price"]:
+                h["window_low"] = dict(date=b["date"], price=b["price"])
     stats = cycle_stats(series, idx, halvings, cycle_tops, bottoms)
     now = current_position(series, halvings, cycle_tops, bottoms, stats, aths)
     events = enrich_events(series, idx)
@@ -384,6 +442,7 @@ def main() -> int:
         atl=dict(date=d2s(atl[0]), price=rnd(atl[1])),
         now=now, aths=aths, cycle_bottoms=bottoms, halvings=halvings,
         cycles=stats, window_days=WINDOW,
+        bybit_low_source=bybit_src,
     )
 
     epoch = date(1970, 1, 1)
@@ -400,28 +459,35 @@ def main() -> int:
         cycle_progress=now["cycle_progress"], phase=now["phase"], block_height=height,
         next_halving_est=now["next_halving_est"],
         big_moves=moves, new_aths=[dict(date=a["date"], price=a["price"]) for a in new_aths],
+        cycle_low=bottoms[-1]["price"] if bottoms else None, cycle_low_date=bottoms[-1]["date"] if bottoms else None,
+        cycle_low_source=bottoms[-1].get("source", "daggemiddelde") if bottoms else None,
     )
     log.append(entry)
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1))
     (SNAP / f"{now['date']}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
 
     csv_path = LOGS / "weekly_history.csv"
-    new_csv = not csv_path.exists()
-    with open(csv_path, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new_csv:
-            w.writerow(["run", "data_date", "price", "change_7d", "ath", "drawdown_pct",
-                        "days_since_halving", "days_to_next_halving", "cycle_progress_pct",
-                        "phase", "block_height", "next_halving_est"])
-        w.writerow([entry["run"], entry["data_date"], entry["price"], entry["change_7d"],
-                    entry["ath"], entry["drawdown"], entry["days_since_halving"],
-                    entry["days_to_next_halving"], entry["cycle_progress"], entry["phase"],
-                    height, entry["next_halving_est"]])
+    header = ["run", "data_date", "price", "change_7d", "ath", "drawdown_pct",
+              "days_since_halving", "days_to_next_halving", "cycle_progress_pct",
+              "phase", "block_height", "next_halving_est", "cycle_low", "cycle_low_date"]
+    rows = list(csv.reader(open(csv_path, encoding="utf-8"))) if csv_path.exists() else []
+    if not rows or rows[0] != header:  # nieuwe kolommen: oude rijen aanvullen
+        rows = [header] + [r + [""] * (len(header) - len(r)) for r in rows[1:]]
+    rows.append([entry["run"], entry["data_date"], entry["price"], entry["change_7d"],
+                 entry["ath"], entry["drawdown"], entry["days_since_halving"],
+                 entry["days_to_next_halving"], entry["cycle_progress"], entry["phase"],
+                 height, entry["next_halving_est"], entry["cycle_low"], entry["cycle_low_date"]])
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(rows)
 
     line = (f"{run_at:%Y-%m-%d %H:%M} OK  BTC ${now['price']:,.0f}  7d {now['change_7d']:+.1f}%  "
             f"ATH ${now['ath']['price']:,.0f} ({now['ath']['date']})  drawdown -{now['drawdown_from_ath']}%  "
             f"dag {now['days_since_halving']} na halving ({now['cycle_progress']}%)  fase: {now['phase']}  "
             f"volgende halving ~{now['next_halving_est']}")
+    if bottoms:
+        b = bottoms[-1]
+        line += (f"  low ${b['price']:,.1f} ({b['date']}, "
+                 f"{'Bybit .P' + (' cache' if bybit_src == 'cache' else '') if b.get('source') else 'daggemiddelde'})")
     if moves:
         line += "  | grote bewegingen: " + ", ".join(f"{m['date']} {m['change_7d']:+.0f}%" for m in moves)
     if new_aths:

@@ -10,7 +10,8 @@ const S = { summary: null, prices: [], events: [], log: [], priceByDay: new Map(
 const nf0 = new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dfShort = new Intl.DateTimeFormat("nl-BE", { day: "numeric", month: "short", year: "numeric" });
-const usd = (p) => p == null ? "–" : "$" + (p >= 100 ? nf0.format(p) : nf2.format(p));
+const nf01 = new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 1 });
+const usd = (p) => p == null ? "–" : "$" + (p >= 100 ? nf01.format(p) : nf2.format(p));
 const usdK = (p) => p == null ? "–" : p >= 10000 ? "$" + nf2.format(p / 1000).replace(/,?0+$/, "").replace(/,(\d)\d$/, ",$1") + "k"
   : p >= 100 ? "$" + nf0.format(p) : "$" + nf2.format(p);
 const pct = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + nf0.format(Math.abs(v) >= 10 ? Math.abs(v) : Math.round(Math.abs(v) * 10) / 10).replace(/^(\d)$/, "$1") + "%";
@@ -61,7 +62,7 @@ function renderNow() {
     ["All-time high", usd(n.ath.price), `${dt(n.ath.date)} · ${nf0.format(n.days_since_ath)} d geleden`],
     ["Daling vanaf ATH", "−" + nf2.format(n.drawdown_from_ath).replace(/0$/, "") + "%", "", "neg"],
     [bottom && !bottom.confirmed ? "Laagste sinds top (voorlopig)" : "Laatste cyclusbodem", bottom ? usd(bottom.price) : "–",
-      bottom ? `${dt(bottom.date)} · ${pct(n.gain_from_last_bottom)} sindsdien` : ""],
+      bottom ? `${dt(bottom.date)} · ${pct(n.gain_from_last_bottom)} sindsdien${bottom.source ? " · Bybit .P" : ""}` : ""],
     ["Blokhoogte", n.block_height ? nf0.format(n.block_height) : "–", next && next.blocks_remaining ? `${nf0.format(next.blocks_remaining)} blokken te gaan` : ""],
     ["Absolute ATL", usd(s.atl.price), dt(s.atl.date) + " (eerste data)", "", "wide"],
   ];
@@ -159,12 +160,12 @@ function drawClock() {
   $("#clock-cap").textContent = `Halving 4 (${dt(n.last_halving)}) → halving 5 (~${dt(n.next_halving_est)})`;
 }
 
-// Live prijs: Bybit (BTC/USDT spot), met CoinGecko als reserve. Ververst elke 15 s zolang de app open staat.
+// Live prijs: Bybit BTCUSDT.P (perpetual), met CoinGecko als reserve. Ververst elke 15 s zolang de app open staat.
 async function fetchLive() {
   try {
-    const r = await fetch("https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT", { cache: "no-store" });
+    const r = await fetch("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT", { cache: "no-store" });
     const t = (await r.json()).result.list[0];
-    return { src: "Bybit", p: +t.lastPrice, ch: +t.price24hPcnt * 100, hi: +t.highPrice24h, lo: +t.lowPrice24h, vol: +t.volume24h };
+    return { src: "Bybit .P", p: +t.lastPrice, ch: +t.price24hPcnt * 100, hi: +t.highPrice24h, lo: +t.lowPrice24h, vol: +t.volume24h };
   } catch (e) {
     const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true", { cache: "no-store" });
     const j = (await r.json()).bitcoin;
@@ -180,14 +181,36 @@ async function livePrice() {
   $("#live-badge").textContent = "live · " + L.src; $("#live-badge").classList.add("live");
   if (isFinite(L.ch)) setChg(L.ch, "24u");
   $("#live-sub").innerHTML = L.hi
-    ? `BTC/USDT · 24u hoog <b>${usd(L.hi)}</b> · laag <b>${usd(L.lo)}</b> · vol. ${nf0.format(L.vol)} BTC`
+    ? `BTCUSDT.P · 24u hoog <b>${usd(L.hi)}</b> · laag <b>${usd(L.lo)}</b> · vol. ${nf0.format(L.vol)} BTC`
     : `BTC/USD via ${L.src}`;
+  if (L.lo && applyLiveLow(L.lo)) return; // nieuwe cyclus-low: alles is al opnieuw getekend
   if (S.weeks) {
     const w = S.weeks[S.weeks.length - 1];
     w.c = L.p; w.h = Math.max(w.h, L.p); w.l = Math.min(w.l, L.p);
     if (Date.now() - lastChartRefresh > 120000) { lastChartRefresh = Date.now(); addMAs(S.weeks); buildWeekly(); }
     else renderWkStats();
   }
+}
+// Zakt de Bybit .P-prijs onder de bewaarde cyclus-low, dan meteen overal aanpassen (zonder op de weekupdate te wachten).
+function applyLiveLow(lo) {
+  const s = S.summary, b = s.cycle_bottoms[s.cycle_bottoms.length - 1];
+  if (!b || b.confirmed || lo >= b.price) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  const top = s.aths.find((a) => a.date === b.after_top);
+  Object.assign(b, { price: Math.round(lo * 10) / 10, date: today, days_from_top: daysBetween(b.after_top, today),
+    drawdown: Math.round((1 - lo / top.price) * 1000) / 10, source: "Bybit BTCUSDT.P (intraday, live)" });
+  Object.assign(top, { low: b.price, low_date: b.date, max_drawdown: b.drawdown });
+  const c = s.cycles[s.cycles.length - 1];
+  Object.assign(c, { bottom_date: b.date, bottom_price: b.price, days_top_to_bottom: b.days_from_top,
+    days_halving_to_bottom: daysBetween(c.halving, b.date), drawdown: b.drawdown });
+  s.now.last_bottom = b;
+  s.now.days_since_last_bottom = 0;
+  const h = s.halvings.find((x) => x.window_low && Math.abs(daysBetween(x.date, b.date)) <= s.window_days);
+  if (h && b.price < h.window_low.price) h.window_low = { date: b.date, price: b.price };
+  S.weeks = null; // weekkaarsen opnieuw opbouwen met de nieuwe low
+  renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline();
+  if (S.charts.main) buildMain();
+  return true;
 }
 function startLive() {
   livePrice();
@@ -209,6 +232,11 @@ function weeklyCandles() {
       cur = { ws, o, h: Math.max(o, p), l: Math.min(o, p), c: p };
       out.push(cur);
     } else { cur.h = Math.max(cur.h, p); cur.l = Math.min(cur.l, p); cur.c = p; }
+  }
+  const b = S.summary.cycle_bottoms[S.summary.cycle_bottoms.length - 1];
+  if (b && b.source) { // bodemweek: lont tot de echte Bybit-low
+    const d = Math.round(ms(b.date) / DAY), w = out.find((x) => x.ws === d - ((d + 3) % 7));
+    if (w) w.l = Math.min(w.l, b.price);
   }
   addMAs(out);
   return out;
@@ -346,8 +374,8 @@ function renderWkStats() {
   const items = [
     ["Deze week (lopend)", pct1((w.c / p.c - 1) * 100), `${usdK(p.c)} → ${usdK(w.c)}`, cls(w.c - p.c)],
     ["Reeks", `${Math.abs(streak)} ${Math.abs(streak) === 1 ? "week" : "weken"} ${streak >= 0 ? "▲" : "▼"}`, "op rij hoger/lager", streak >= 0 ? "up" : "down"],
-    ["t.o.v. 50W-gem.", pct(rel(w.ma50)), w.ma50 ? usd(w.ma50) : "–", cls(rel(w.ma50))],
-    ["t.o.v. 200W-gem.", pct(rel(w.ma200)), (w.ma200 ? usd(w.ma200) : "–") + " · bodems raakten dit vaak", cls(rel(w.ma200))],
+    ["t.o.v. 50W-gem.", pct(rel(w.ma50)), w.ma50 ? usd(Math.round(w.ma50)) : "–", cls(rel(w.ma50))],
+    ["t.o.v. 200W-gem.", pct(rel(w.ma200)), (w.ma200 ? usd(Math.round(w.ma200)) : "–") + " · bodems raakten dit vaak", cls(rel(w.ma200))],
   ];
   $("#wk-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
 }
@@ -487,7 +515,7 @@ function showInfo(m) {
   } else if (m.t === "atl") {
     const b = m.b;
     el.innerHTML = box(b.confirmed ? "Cyclusbodem (ATL van de cyclus)" : "Laagste punt sinds de top (voorlopig)", dt(b.date),
-      `<b>${usd(b.price)}</b> — <span class="down">−${n1(b.drawdown)}%</span> vanaf de top van ${dt(b.after_top)}, ${b.days_from_top} dagen later.${b.confirmed ? "" : "<br><span class='muted'>Nog niet bevestigd als bodem.</span>"}`, css("--atl"));
+      `<b>${usd(b.price)}</b> — <span class="down">−${n1(b.drawdown)}%</span> vanaf de top van ${dt(b.after_top)}, ${b.days_from_top} dagen later.${b.source ? `<br><span class='muted'>Bron: ${esc(b.source)}</span>` : ""}${b.confirmed ? "" : "<br><span class='muted'>Nog niet bevestigd als bodem.</span>"}`, css("--atl"));
   } else if (m.t === "halving" || m.t === "win") {
     const h = m.h, P = h.points;
     const which = m.k === "before" ? `500 dagen vóór halving ${h.n}` : m.k === "after" ? `500 dagen na halving ${h.n}` : `Halving ${h.n}`;
@@ -570,7 +598,7 @@ function renderTimeline(filter = "all") {
   for (const a of s.aths) items.push({ date: a.date, kind: "key", c: "--ath", title: a.kind === "secondary" ? "▲ Tussentijdse ATH" : "▲ Cyclus-ATH (top)",
     text: `Daarna −${n1(a.max_drawdown)}%${a.still_standing ? " · staat nog" : ` · ${nf0.format(a.stood_days)} dagen ongebroken`}`, price: a.price });
   for (const b of s.cycle_bottoms) items.push({ date: b.date, kind: "key", c: "--atl", title: b.confirmed ? "▼ Cyclusbodem" : "▼ Laagste sinds top (voorlopig)",
-    text: `−${n1(b.drawdown)}% vanaf top, ${b.days_from_top} dagen na de top`, price: b.price });
+    text: `−${n1(b.drawdown)}% vanaf top, ${b.days_from_top} dagen na de top${b.source ? " · " + b.source : ""}`, price: b.price });
   const f = items.filter((i) => filter === "all" || i.kind === filter).sort((a, b) => b.date.localeCompare(a.date));
   let html = "", year = "";
   for (const i of f) {
