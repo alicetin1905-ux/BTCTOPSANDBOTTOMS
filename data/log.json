@@ -1,6 +1,6 @@
 [
  {
-  "run": "2026-12-08T20:37:29+01:00",
+  "run": "2026-12-08T20:16:42+00:00",
   "data_date": "2026-12-08",
   "price": 47490.0,
   "change_7d": -20.2,
@@ -12,7 +12,7 @@
   "days_to_next_halving": 490,
   "cycle_progress": 66.3,
   "phase": "bear",
-  "block_height": 979323,
+  "block_height": 979326,
   "next_halving_est": "2028-04-11",
   "big_moves": [
    {
