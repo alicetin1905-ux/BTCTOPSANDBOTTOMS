@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-09T00:22:15+01:00",
+ "generated": "2026-12-09T00:22:44+01:00",
  "source": "blockchain.info — gemiddelde dagprijs (USD) over grote beurzen",
  "first_date": "2010-08-18",
  "last_date": "2026-12-08",
@@ -514,9 +514,9 @@
   }
  ],
  "window_days": 500,
- "bybit_low_source": "live",
+ "bybit_low_source": "cache",
  "ohlc_source": {
-  "bybit": "live",
+  "bybit": "cache",
   "bitstamp": "live"
  },
  "onchain_source": "live",
