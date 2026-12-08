@@ -1,0 +1,26 @@
+[
+ {
+  "run": "2026-12-08T20:37:29+01:00",
+  "data_date": "2026-12-08",
+  "price": 47490.0,
+  "change_7d": -20.2,
+  "change_since_prev": null,
+  "ath": 124777.0,
+  "ath_date": "2025-10-07",
+  "drawdown": 61.9,
+  "days_since_halving": 962,
+  "days_to_next_halving": 490,
+  "cycle_progress": 66.3,
+  "phase": "bear",
+  "block_height": 979323,
+  "next_halving_est": "2028-04-11",
+  "big_moves": [
+   {
+    "date": "2026-12-06",
+    "change_7d": -27.5,
+    "price": 43020.0
+   }
+  ],
+  "new_aths": []
+ }
+]

@@ -1,0 +1,15 @@
+{
+  "name": "BTC 4-jaren-cyclus",
+  "short_name": "BTC Cyclus",
+  "description": "Waar staan we in de 4-jarige bitcoin-cyclus?",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,63 @@
+# BTC Cyclus — webapp voor de 4-jarige bitcoin-cyclus
+
+Mobiele webapp (installeerbaar op je gsm) die toont waar we staan in de 4-jarige BTC-cyclus.
+
+## Wat zit erin
+
+| Tab | Inhoud |
+|---|---|
+| **Nu** | Live prijs, cyclusklok (dag X sinds halving), fase, ATH en daling, voorlopige bodem, vergelijking met vorige cycli |
+| **Grafiek** | Volledige historiek sinds 2010 (log-schaal) met alle cyclus-ATH's, tussentijdse ATH's, cyclusbodems, halvings, de vensters van 500 dagen vóór en na elke halving, en nieuwsgebeurtenissen. Knijpen om te zoomen, tikken voor uitleg |
+| **Halvings** | Alle cycli over elkaar (prijs t.o.v. halvingdag) + per halving de datum en prijs op H−500, H en H+500 |
+| **Tijdlijn** | Alle gebeurtenissen (stijging/daling) met prijs en effect na 30 dagen |
+| **Log** | Wekelijks logboek van elke update |
+
+## Bestanden
+
+- `update.py`: haalt de data op en rekent alles opnieuw uit (alleen de standaardbibliotheek van Python)
+- `data/events.json`: **zelf aan te vullen** lijst met belangrijke gebeurtenissen (`pos` = stijging, `neg` = daling, `neu` = neutraal)
+- `data/prices.json`, `summary.json`, `events_enriched.json`, `log.json`: aangemaakt door het script
+- `logs/update.log`: één regel per update
+- `logs/weekly_history.csv`: één rij per update (open in Excel/Numbers)
+- `logs/snapshots/DATUM.json`: volledige momentopname per update
+
+## Bronnen
+
+- Prijzen: blockchain.info (gemiddelde dagprijs over grote beurzen, sinds 18 aug 2010)
+- Blokhoogte en bloktijd: mempool.space
+- Live prijs in de app: CoinGecko
+
+Dit zijn dagprijzen, dus de ATH's liggen iets lager dan de intraday-pieken (bv. $124.777 i.p.v. ~$126.000 op 6–7 okt 2025).
+
+## Lokaal draaien
+
+```bash
+python3 update.py
+python3 -m http.server 8765
+```
+
+Open daarna http://localhost:8765.
+
+## Wekelijkse update
+
+**Optie A: GitHub Pages (aanbevolen, werkt ook als je Mac uit staat)**
+Push deze map naar een GitHub-repository en zet daarna **Settings → Pages → Deploy from branch → main / (root)** aan.
+De workflow `.github/workflows/weekly-update.yml` draait dan elke maandag, werkt de data bij en bewaart het logboek in de repository.
+Op je gsm open je `https://<gebruiker>.github.io/<repo>/` en kies je *Zet op beginscherm*.
+
+**Optie B: op je Mac (launchd)**
+
+```bash
+cp launchd/be.btccyclus.weekly.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/be.btccyclus.weekly.plist
+```
+
+Dit draait elke maandag om 09:00. macOS kan achtergrondprocessen de toegang tot `~/Documents` weigeren. Gebeurt dat, geef Python dan *Volledige schijftoegang* in Systeeminstellingen, of verplaats de map.
+
+## Hoe worden toppen en bodems bepaald?
+
+- **Cyclus-ATH**: een all-time high die minstens 365 dagen niet gebroken werd (of nog steeds staat)
+- **Tussentijdse ATH**: een ATH waarna de prijs minstens 25% daalde voordat er een nieuwe ATH kwam
+- **Cyclusbodem**: de laagste prijs tussen twee cyclus-toppen. Voor de huidige cyclus blijft die *voorlopig* tot er 180 dagen geen lagere prijs meer kwam
+- **Fase**: gebaseerd op het aantal dagen sinds de halving, vergeleken met de vorige cycli
+
+Historische patronen zijn geen garantie. Dit is geen financieel advies.

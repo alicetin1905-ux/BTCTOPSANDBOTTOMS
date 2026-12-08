@@ -1,0 +1,20 @@
+// Offline-cache: app-bestanden cache-first, data altijd eerst van het netwerk.
+const CACHE = "btc-cyclus-v1";
+const CORE = ["./", "index.html", "style.css", "app.js", "manifest.json", "icon.svg",
+  "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js",
+  "https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js",
+  "https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js",
+  "https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"];
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
+self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.hostname.includes("coingecko")) return;
+  if (url.pathname.includes("/data/")) {
+    const key = url.origin + url.pathname;  // zonder ?t= cache-buster
+    e.respondWith(fetch(e.request).then((r) => { const c = r.clone(); caches.open(CACHE).then((ca) => ca.put(key, c)); return r; })
+      .catch(() => caches.match(key)));
+    return;
+  }
+  e.respondWith(caches.match(e.request).then((m) => m || fetch(e.request)));
+});

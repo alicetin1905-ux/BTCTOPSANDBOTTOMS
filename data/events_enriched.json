@@ -1,0 +1,378 @@
+[
+ {
+  "date": "2009-01-03",
+  "type": "neu",
+  "title": "Genesis block",
+  "text": "Satoshi Nakamoto mint het allereerste bitcoin-blok.",
+  "price": null,
+  "change_30d": null
+ },
+ {
+  "date": "2010-05-22",
+  "type": "neu",
+  "title": "Bitcoin Pizza Day",
+  "text": "10.000 BTC betaald voor twee pizza's (~$41): de eerste echte aankoop.",
+  "price": null,
+  "change_30d": null
+ },
+ {
+  "date": "2010-07-18",
+  "type": "pos",
+  "title": "Mt.Gox start",
+  "text": "Mt.Gox opent als bitcoin-beurs; handel wordt veel toegankelijker.",
+  "price": null,
+  "change_30d": null
+ },
+ {
+  "date": "2011-02-09",
+  "type": "pos",
+  "title": "BTC = $1",
+  "text": "Bitcoin bereikt voor het eerst pariteit met de dollar.",
+  "price": 0.91,
+  "change_30d": -2.2
+ },
+ {
+  "date": "2011-06-19",
+  "type": "neg",
+  "title": "Mt.Gox gehackt",
+  "text": "Hack van de grootste beurs; begin van de bear-markt van 2011 (−93%).",
+  "price": 17.6,
+  "change_30d": -20.9
+ },
+ {
+  "date": "2013-03-16",
+  "type": "pos",
+  "title": "Cyprus-bankencrisis",
+  "text": "Spaarders verliezen geld bij een bail-in; interesse in BTC als alternatief stijgt.",
+  "price": 46.9,
+  "change_30d": 113.2
+ },
+ {
+  "date": "2013-04-10",
+  "type": "neg",
+  "title": "Mt.Gox overbelast",
+  "text": "Flash crash van ~$260 naar ~$50 toen de beurs het volume niet aankon.",
+  "price": 231.0,
+  "change_30d": -51.2
+ },
+ {
+  "date": "2013-10-02",
+  "type": "neg",
+  "title": "Silk Road gesloten",
+  "text": "FBI sluit de darknet-markt en neemt BTC in beslag.",
+  "price": 128.0,
+  "change_30d": 59.6
+ },
+ {
+  "date": "2013-11-18",
+  "type": "pos",
+  "title": "Positieve Senaatshoorzitting",
+  "text": "VS-overheid toont zich open voor bitcoin; prijs schiet voorbij $700.",
+  "price": 475.0,
+  "change_30d": 41.8
+ },
+ {
+  "date": "2013-12-05",
+  "type": "neg",
+  "title": "China verbiedt banken",
+  "text": "Chinese centrale bank verbiedt financiële instellingen om met BTC te werken.",
+  "price": 1137.0,
+  "change_30d": -29.0
+ },
+ {
+  "date": "2014-02-25",
+  "type": "neg",
+  "title": "Mt.Gox valt om",
+  "text": "Beurs gaat offline; ~850.000 BTC verdwenen. Lange bear-markt volgt.",
+  "price": 543.0,
+  "change_30d": 6.6
+ },
+ {
+  "date": "2016-08-02",
+  "type": "neg",
+  "title": "Bitfinex gehackt",
+  "text": "~120.000 BTC gestolen bij Bitfinex.",
+  "price": 606.0,
+  "change_30d": -5.7
+ },
+ {
+  "date": "2017-03-10",
+  "type": "neg",
+  "title": "SEC wijst ETF af",
+  "text": "Winklevoss bitcoin-ETF wordt afgewezen.",
+  "price": 1192.0,
+  "change_30d": -0.7
+ },
+ {
+  "date": "2017-08-01",
+  "type": "neu",
+  "title": "Bitcoin Cash fork",
+  "text": "Hard fork na het debat over blokgrootte.",
+  "price": 2863.0,
+  "change_30d": 60.1
+ },
+ {
+  "date": "2017-08-24",
+  "type": "pos",
+  "title": "SegWit actief",
+  "text": "SegWit-upgrade geactiveerd; schaaldebat voorlopig beslecht.",
+  "price": 4134.0,
+  "change_30d": -12.8
+ },
+ {
+  "date": "2017-09-04",
+  "type": "neg",
+  "title": "China verbiedt ICO's",
+  "text": "ICO-verbod en sluiting van Chinese beurzen kort daarna.",
+  "price": 4604.0,
+  "change_30d": -6.4
+ },
+ {
+  "date": "2017-12-10",
+  "type": "pos",
+  "title": "Bitcoin-futures (CBOE/CME)",
+  "text": "Start van gereguleerde futures; markeert de top van de cyclus.",
+  "price": 14652.0,
+  "change_30d": 2.1
+ },
+ {
+  "date": "2018-01-26",
+  "type": "neg",
+  "title": "Coincheck-hack & Korea",
+  "text": "$530 mln gestolen bij Coincheck; Zuid-Korea treedt op tegen crypto.",
+  "price": 11151.0,
+  "change_30d": -13.0
+ },
+ {
+  "date": "2018-11-15",
+  "type": "neg",
+  "title": "BCH 'hash war'",
+  "text": "Strijd rond Bitcoin Cash; BTC zakt door $6.000 richting $3.200.",
+  "price": 5757.0,
+  "change_30d": -43.7
+ },
+ {
+  "date": "2019-06-18",
+  "type": "pos",
+  "title": "Facebook Libra",
+  "text": "Aankondiging van Libra; rally naar ~$13.800.",
+  "price": 9327.0,
+  "change_30d": 3.7
+ },
+ {
+  "date": "2020-03-12",
+  "type": "neg",
+  "title": "COVID 'Black Thursday'",
+  "text": "Wereldwijde paniek; BTC −50% in twee dagen.",
+  "price": 7937.0,
+  "change_30d": -13.4
+ },
+ {
+  "date": "2020-08-11",
+  "type": "pos",
+  "title": "MicroStrategy koopt BTC",
+  "text": "Eerste beursgenoteerd bedrijf met BTC als reservemiddel (21.454 BTC).",
+  "price": 11893.0,
+  "change_30d": -14.0
+ },
+ {
+  "date": "2020-10-21",
+  "type": "pos",
+  "title": "PayPal opent crypto",
+  "text": "Miljoenen gebruikers kunnen BTC kopen via PayPal.",
+  "price": 11925.0,
+  "change_30d": 49.4
+ },
+ {
+  "date": "2021-02-08",
+  "type": "pos",
+  "title": "Tesla koopt $1,5 mld",
+  "text": "Tesla maakt een BTC-aankoop van $1,5 miljard bekend.",
+  "price": 38928.0,
+  "change_30d": 41.0
+ },
+ {
+  "date": "2021-04-14",
+  "type": "neu",
+  "title": "Coinbase-beursgang",
+  "text": "Coinbase naar de beurs; markeert een lokale top rond $64.000.",
+  "price": 63554.0,
+  "change_30d": -21.8
+ },
+ {
+  "date": "2021-05-12",
+  "type": "neg",
+  "title": "Tesla stopt BTC-betalingen",
+  "text": "Milieuzorgen; begin van een scherpe correctie.",
+  "price": 56750.0,
+  "change_30d": -35.3
+ },
+ {
+  "date": "2021-05-19",
+  "type": "neg",
+  "title": "China crackdown",
+  "text": "Nieuwe Chinese maatregelen; crash naar ~$30.000.",
+  "price": 42912.0,
+  "change_30d": -11.3
+ },
+ {
+  "date": "2021-06-21",
+  "type": "neg",
+  "title": "China mining-verbod",
+  "text": "Chinese miners moeten stoppen; hashrate halveert tijdelijk.",
+  "price": 35592.0,
+  "change_30d": -16.3
+ },
+ {
+  "date": "2021-09-07",
+  "type": "pos",
+  "title": "El Salvador",
+  "text": "Eerste land met BTC als wettig betaalmiddel.",
+  "price": 52677.0,
+  "change_30d": 5.1
+ },
+ {
+  "date": "2021-10-19",
+  "type": "pos",
+  "title": "Eerste VS futures-ETF",
+  "text": "ProShares BITO start; aanloop naar de ATH van november.",
+  "price": 61972.0,
+  "change_30d": -2.6
+ },
+ {
+  "date": "2021-11-14",
+  "type": "neu",
+  "title": "Taproot",
+  "text": "Taproot-upgrade geactiveerd.",
+  "price": 64421.0,
+  "change_30d": -27.4
+ },
+ {
+  "date": "2022-03-16",
+  "type": "neg",
+  "title": "Fed verhoogt rente",
+  "text": "Begin van de snelste renteverhogingen in decennia.",
+  "price": 39321.0,
+  "change_30d": 1.6
+ },
+ {
+  "date": "2022-05-09",
+  "type": "neg",
+  "title": "Terra/LUNA stort in",
+  "text": "Stablecoin UST verliest zijn koppeling; $40 mld weggevaagd.",
+  "price": 34082.0,
+  "change_30d": -8.7
+ },
+ {
+  "date": "2022-06-13",
+  "type": "neg",
+  "title": "Celsius & 3AC",
+  "text": "Celsius bevriest opnames; Three Arrows Capital gaat failliet.",
+  "price": 26593.0,
+  "change_30d": -27.5
+ },
+ {
+  "date": "2022-11-08",
+  "type": "neg",
+  "title": "FTX valt om",
+  "text": "Ineenstorting van FTX; leidt naar de cyclusbodem rond $15.500.",
+  "price": 20598.0,
+  "change_30d": -18.3
+ },
+ {
+  "date": "2023-03-10",
+  "type": "pos",
+  "title": "SVB-bankcrisis",
+  "text": "Bankfaillissementen; BTC stijgt als alternatief voor banken.",
+  "price": 20363.0,
+  "change_30d": 37.3
+ },
+ {
+  "date": "2023-06-15",
+  "type": "pos",
+  "title": "BlackRock vraagt ETF aan",
+  "text": "'s Werelds grootste vermogensbeheerder dient spot-ETF in.",
+  "price": 25127.0,
+  "change_30d": 20.7
+ },
+ {
+  "date": "2024-01-10",
+  "type": "pos",
+  "title": "Spot-ETF's goedgekeurd",
+  "text": "SEC keurt spot-bitcoin-ETF's goed; miljarden instroom volgen.",
+  "price": 46143.0,
+  "change_30d": -1.8
+ },
+ {
+  "date": "2024-08-05",
+  "type": "neg",
+  "title": "Yen carry-trade crash",
+  "text": "Wereldwijde marktpaniek; BTC zakt kort naar ~$49.000.",
+  "price": 58116.0,
+  "change_30d": -1.2
+ },
+ {
+  "date": "2024-11-05",
+  "type": "pos",
+  "title": "Trump wint verkiezingen",
+  "text": "Pro-crypto regering; sterke rally.",
+  "price": 67809.0,
+  "change_30d": 45.7
+ },
+ {
+  "date": "2024-12-05",
+  "type": "pos",
+  "title": "BTC > $100.000",
+  "text": "Bitcoin breekt voor het eerst door $100.000.",
+  "price": 98769.0,
+  "change_30d": -0.7
+ },
+ {
+  "date": "2025-01-20",
+  "type": "pos",
+  "title": "Inauguratie Trump",
+  "text": "Nieuwe ATH rond $109.000.",
+  "price": 101217.0,
+  "change_30d": -5.6
+ },
+ {
+  "date": "2025-02-21",
+  "type": "neg",
+  "title": "Bybit-hack",
+  "text": "$1,5 miljard gestolen: grootste crypto-hack ooit.",
+  "price": 98331.0,
+  "change_30d": -14.8
+ },
+ {
+  "date": "2025-03-06",
+  "type": "pos",
+  "title": "Strategische BTC-reserve VS",
+  "text": "Executive order voor een Strategic Bitcoin Reserve.",
+  "price": 90609.0,
+  "change_30d": -7.5
+ },
+ {
+  "date": "2025-04-02",
+  "type": "neg",
+  "title": "'Liberation Day'-heffingen",
+  "text": "Brede VS-importheffingen; BTC zakt naar ~$75.000.",
+  "price": 85186.0,
+  "change_30d": 13.3
+ },
+ {
+  "date": "2025-07-18",
+  "type": "pos",
+  "title": "GENIUS Act",
+  "text": "Eerste VS-stablecoinwet ondertekend tijdens 'Crypto Week'.",
+  "price": 119277.0,
+  "change_30d": -1.5
+ },
+ {
+  "date": "2025-10-10",
+  "type": "neg",
+  "title": "100%-heffing China",
+  "text": "Aankondiging van 100% heffing op China; grootste liquidatie ooit (~$19 mld).",
+  "price": 121684.0,
+  "change_30d": -15.9
+ }
+]

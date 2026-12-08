@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+"""
+BTC 4-jaren-cyclus — wekelijkse update.
+
+Haalt de volledige dagelijkse BTC-prijshistoriek op (sinds aug. 2010),
+berekent cyclus-toppen (ATH), cyclus-bodems (ATL), halving-vensters
+(500 dagen voor / 500 dagen na) en de huidige positie in de cyclus,
+en schrijft alles naar data/*.json voor de webapp.
+
+Elke run wordt bewaard in:
+  logs/update.log            leesbare regel per run
+  logs/weekly_history.csv    één rij per run (prijs, ATH, drawdown, fase ...)
+  logs/snapshots/DATUM.json  volledige momentopname
+  data/log.json              logboek dat de app toont
+
+Alleen de standaardbibliotheek van Python is nodig.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import subprocess
+import sys
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+LOGS = ROOT / "logs"
+SNAP = LOGS / "snapshots"
+
+PRICE_URL = "https://api.blockchain.info/charts/market-price?timespan=all&format=json&sampled=false"
+HEIGHT_URLS = ["https://mempool.space/api/blocks/tip/height", "https://blockchain.info/q/getblockcount"]
+DIFF_URL = "https://mempool.space/api/v1/difficulty-adjustment"
+
+HALVINGS = [  # (nummer, blokhoogte, datum, beloning na halving)
+    (1, 210_000, date(2012, 11, 28), 25),
+    (2, 420_000, date(2016, 7, 9), 12.5),
+    (3, 630_000, date(2020, 5, 11), 6.25),
+    (4, 840_000, date(2024, 4, 20), 3.125),
+]
+NEXT_HALVING_BLOCK = 1_050_000
+WINDOW = 500                 # dagen voor/na halving
+CYCLE_TOP_MIN_DAYS = 365     # een ATH die >= 1 jaar niet gebroken werd = cyclus-top
+SECONDARY_DD = 0.25          # tussentijdse ATH: daarna >= 25% gedaald voor nieuwe ATH
+BIG_MOVE = 0.15              # weekbeweging >= 15% wordt gelogd als 'grote beweging'
+
+UA = {"User-Agent": "btc-cycle-tracker/1.0"}
+
+
+# ---------------------------------------------------------------- helpers
+def _get(url: str, timeout: int) -> str:
+    """urllib eerst; bij SSL-/certificaatproblemen terugvallen op curl."""
+    try:
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read().decode()
+    except Exception:
+        if not shutil.which("curl"):
+            raise
+        out = subprocess.run(["curl", "-sfL", "--max-time", str(timeout), "-A", UA["User-Agent"], url],
+                             capture_output=True, text=True, check=True)
+        return out.stdout
+
+
+def fetch_json(url: str, timeout: int = 60):
+    return json.loads(_get(url, timeout))
+
+
+def fetch_text(url: str, timeout: int = 30) -> str:
+    return _get(url, timeout).strip()
+
+
+def d2s(d: date) -> str:
+    return d.isoformat()
+
+
+def s2d(s: str) -> date:
+    return date.fromisoformat(s)
+
+
+def pct(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None or a == 0:
+        return None
+    return round((b / a - 1) * 100, 1)
+
+
+def rnd(p: float | None) -> float | None:
+    if p is None:
+        return None
+    if p >= 100:
+        return round(p, 0)
+    if p >= 1:
+        return round(p, 2)
+    return round(p, 4)
+
+
+# ---------------------------------------------------------------- data
+def load_prices() -> list[tuple[date, float]]:
+    raw = fetch_json(PRICE_URL)["values"]
+    out: dict[date, float] = {}
+    for p in raw:
+        if p["y"] and p["y"] > 0:
+            out[datetime.fromtimestamp(p["x"], timezone.utc).date()] = float(p["y"])
+    series = sorted(out.items())
+    if len(series) < 5000:
+        raise RuntimeError(f"te weinig prijspunten ontvangen ({len(series)})")
+    return series
+
+
+def price_on(series, idx: dict, d: date, max_back: int = 4):
+    for k in range(max_back + 1):
+        dd = d - timedelta(days=k)
+        if dd in idx:
+            return dd, idx[dd]
+    return None, None
+
+
+def block_info():
+    height, avg = None, 600.0
+    for u in HEIGHT_URLS:
+        try:
+            height = int(fetch_text(u))
+            break
+        except Exception:
+            continue
+    try:
+        avg = fetch_json(DIFF_URL)["timeAvg"] / 1000.0
+    except Exception:
+        pass
+    return height, avg
+
+
+# ---------------------------------------------------------------- analyse
+def find_aths(series):
+    """Alle ATH-pieken + classificatie (cyclus / tussentijds)."""
+    peaks = []           # (date, price, end_date_of_reign, maxdd_before_break, bottom)
+    cur_ath, cur_d = 0.0, None
+    low_since, low_d = float("inf"), None
+    for d, p in series:
+        if p > cur_ath:
+            if cur_d is not None:
+                peaks.append(dict(date=cur_d, price=cur_ath, broken=d, low=low_since, low_date=low_d))
+            cur_ath, cur_d = p, d
+            low_since, low_d = float("inf"), None
+        elif p < low_since:
+            low_since, low_d = p, d
+    peaks.append(dict(date=cur_d, price=cur_ath, broken=None, low=low_since, low_date=low_d))
+    last_day = series[-1][0]
+    res = []
+    for pk in peaks:
+        end = pk["broken"] or last_day
+        reign = (end - pk["date"]).days
+        dd = (1 - pk["low"] / pk["price"]) if pk["low"] != float("inf") else 0
+        kind = None
+        if reign >= CYCLE_TOP_MIN_DAYS:
+            kind = "cycle"
+        elif dd >= SECONDARY_DD:
+            kind = "secondary"
+        if pk["broken"] is None and kind is None:
+            kind = "current"
+        if kind:
+            res.append(dict(
+                date=d2s(pk["date"]), price=rnd(pk["price"]), kind=kind,
+                stood_days=reign, still_standing=pk["broken"] is None,
+                max_drawdown=round(dd * 100, 1),
+                low=rnd(pk["low"]) if pk["low"] != float("inf") else None,
+                low_date=d2s(pk["low_date"]) if pk["low_date"] else None,
+            ))
+    return res
+
+
+def find_cycle_bottoms(series, cycle_tops):
+    """Laagste punt tussen twee cyclus-toppen (of sinds de laatste top)."""
+    bottoms = []
+    tops = [s2d(t["date"]) for t in cycle_tops]
+    for i, t in enumerate(tops):
+        nxt = tops[i + 1] if i + 1 < len(tops) else None
+        window = [(d, p) for d, p in series if d > t and (nxt is None or d < nxt)]
+        if not window:
+            continue
+        d, p = min(window, key=lambda x: x[1])
+        top_p = cycle_tops[i]["price"]
+        confirmed = nxt is not None or (series[-1][0] - d).days >= 180
+        bottoms.append(dict(
+            date=d2s(d), price=rnd(p), after_top=d2s(t),
+            drawdown=round((1 - p / top_p) * 100, 1),
+            days_from_top=(d - t).days, confirmed=confirmed,
+        ))
+    return bottoms
+
+
+def halving_windows(series, idx, height, avg_block):
+    today = series[-1][0]
+    out = []
+    items = list(HALVINGS)
+    if height:
+        remaining = NEXT_HALVING_BLOCK - height
+        est = today + timedelta(seconds=remaining * 600)
+        est_cur = today + timedelta(seconds=remaining * avg_block)
+        items.append((5, NEXT_HALVING_BLOCK, est, 1.5625))
+    else:
+        est_cur, remaining = None, None
+    for n, blk, hd, reward in items:
+        rec = dict(n=n, block=blk, date=d2s(hd), reward_after=reward,
+                   estimated=n == 5, points={})
+        for key, off in (("before", -WINDOW), ("halving", 0), ("after", WINDOW)):
+            target = hd + timedelta(days=off)
+            dd, p = price_on(series, idx, target)
+            rec["points"][key] = dict(date=d2s(target), price=rnd(p), future=target > today)
+        pb, ph, pa = (rec["points"][k]["price"] for k in ("before", "halving", "after"))
+        rec["change_before_to_halving"] = pct(pb, ph)
+        rec["change_halving_to_after"] = pct(ph, pa)
+        rec["change_total"] = pct(pb, pa)
+        # max en min binnen het venster van 1000 dagen
+        win = [(d, p) for d, p in series
+               if hd - timedelta(days=WINDOW) <= d <= hd + timedelta(days=WINDOW)]
+        if win:
+            hi = max(win, key=lambda x: x[1]); lo = min(win, key=lambda x: x[1])
+            rec["window_high"] = dict(date=d2s(hi[0]), price=rnd(hi[1]))
+            rec["window_low"] = dict(date=d2s(lo[0]), price=rnd(lo[1]))
+        if n == 5:
+            rec["blocks_remaining"] = remaining
+            rec["est_date_current_speed"] = d2s(est_cur) if est_cur else None
+            rec["avg_block_seconds"] = round(avg_block, 1)
+        out.append(rec)
+    return out
+
+
+def cycle_stats(series, idx, halvings, cycle_tops, bottoms):
+    """Per cyclus: halving -> top -> bodem, in dagen (voor vergelijking)."""
+    rows = []
+    hd = [s2d(h["date"]) for h in halvings]
+    for i, h in enumerate(halvings[:-1]):
+        start, end = hd[i], hd[i + 1]
+        top = next((t for t in cycle_tops if start <= s2d(t["date"]) < end), None)
+        bot = next((b for b in bottoms if start <= s2d(b["date"]) < end), None)
+        _, ph = price_on(series, idx, start)
+        rows.append(dict(
+            cycle=h["n"], halving=h["date"], halving_price=rnd(ph),
+            top_date=top["date"] if top else None, top_price=top["price"] if top else None,
+            days_halving_to_top=(s2d(top["date"]) - start).days if top else None,
+            gain_halving_to_top=pct(ph, top["price"]) if top else None,
+            bottom_date=bot["date"] if bot else None, bottom_price=bot["price"] if bot else None,
+            bottom_confirmed=bot["confirmed"] if bot else None,
+            days_top_to_bottom=bot["days_from_top"] if bot else None,
+            days_halving_to_bottom=(s2d(bot["date"]) - start).days if bot else None,
+            drawdown=bot["drawdown"] if bot else None,
+        ))
+    return rows
+
+
+def current_position(series, halvings, cycle_tops, bottoms, stats, all_aths):
+    today, price = series[-1]
+    last_h = max((h for h in halvings if not h["estimated"]), key=lambda h: h["date"])
+    next_h = next(h for h in halvings if h["estimated"]) if any(h["estimated"] for h in halvings) else None
+    lh = s2d(last_h["date"])
+    days_since = (today - lh).days
+    cycle_len = (s2d(next_h["date"]) - lh).days if next_h else 1460
+    ath = max(all_aths, key=lambda a: a["price"])
+    dd = round((1 - price / ath["price"]) * 100, 1)
+    last_bottom = bottoms[-1] if bottoms else None
+
+    hist = [s for s in stats if s["days_halving_to_top"] is not None and s["cycle"] < last_h["n"]]
+    histb = [s for s in stats if s["days_halving_to_bottom"] is not None and s["bottom_confirmed"]
+             and s["cycle"] < last_h["n"]]
+    top_rng = [min(s["days_halving_to_top"] for s in hist), max(s["days_halving_to_top"] for s in hist)] if hist else None
+    bot_rng = [min(s["days_halving_to_bottom"] for s in histb), max(s["days_halving_to_bottom"] for s in histb)] if histb else None
+
+    # Fase volgens historisch patroon (tijd sinds halving)
+    if top_rng and days_since < top_rng[0]:
+        phase, phase_txt = "expansie", "Bull-markt na halving (historisch richting top)"
+    elif top_rng and days_since <= top_rng[1] + 30:
+        phase, phase_txt = "top-zone", "Historische top-zone (dag %d–%d na halving)" % tuple(top_rng)
+    elif bot_rng and days_since <= bot_rng[1] + 60:
+        phase, phase_txt = "bear", "Bear-markt / correctie richting cyclusbodem"
+    elif days_since < cycle_len - 500:
+        phase, phase_txt = "accumulatie", "Bodemvorming / accumulatie"
+    else:
+        phase, phase_txt = "pre-halving", "Opbouw naar de volgende halving (laatste 500 dagen)"
+
+    return dict(
+        date=d2s(today), price=rnd(price),
+        last_halving=last_h["date"], next_halving_est=next_h["date"] if next_h else None,
+        days_since_halving=days_since,
+        days_to_next_halving=(s2d(next_h["date"]) - today).days if next_h else None,
+        cycle_length_est=cycle_len,
+        cycle_progress=round(days_since / cycle_len * 100, 1),
+        ath=ath, drawdown_from_ath=dd,
+        days_since_ath=(today - s2d(ath["date"])).days,
+        last_bottom=last_bottom,
+        days_since_last_bottom=(today - s2d(last_bottom["date"])).days if last_bottom else None,
+        gain_from_last_bottom=pct(last_bottom["price"], price) if last_bottom else None,
+        hist_days_halving_to_top=top_rng, hist_days_halving_to_bottom=bot_rng,
+        phase=phase, phase_text=phase_txt,
+        in_pre_window=bool(next_h) and (s2d(next_h["date"]) - today).days <= WINDOW,
+        in_post_window=days_since <= WINDOW,
+    )
+
+
+def enrich_events(series, idx):
+    path = DATA / "events.json"
+    events = json.loads(path.read_text(encoding="utf-8"))
+    for e in events:
+        d = s2d(e["date"])
+        _, p0 = price_on(series, idx, d)
+        _, p30 = price_on(series, idx, d + timedelta(days=30))
+        e["price"] = rnd(p0)
+        e["change_30d"] = pct(p0, p30) if d + timedelta(days=30) <= series[-1][0] else None
+    events.sort(key=lambda e: e["date"])
+    return events
+
+
+def big_moves(series, since: date | None):
+    """Weekbewegingen >= BIG_MOVE sinds 'since' (voor het logboek)."""
+    idx = dict(series)
+    found = []
+    for d, p in series:
+        if since and d <= since:
+            continue
+        _, p7 = price_on(series, idx, d - timedelta(days=7))
+        ch = pct(p7, p)
+        if ch is not None and abs(ch) >= BIG_MOVE * 100:
+            found.append(dict(date=d2s(d), change_7d=ch, price=rnd(p)))
+    # alleen de sterkste dag per week houden
+    out, last = [], None
+    for m in found:
+        if last and (s2d(m["date"]) - s2d(last["date"])).days < 7:
+            if abs(m["change_7d"]) > abs(last["change_7d"]):
+                out[-1] = m; last = m
+            continue
+        out.append(m); last = m
+    return out
+
+
+# ---------------------------------------------------------------- main
+def main() -> int:
+    DATA.mkdir(exist_ok=True); LOGS.mkdir(exist_ok=True); SNAP.mkdir(exist_ok=True)
+    run_at = datetime.now(timezone.utc).astimezone()
+    log_path = DATA / "log.json"
+    log = json.loads(log_path.read_text()) if log_path.exists() else []
+    prev = log[-1] if log else None
+
+    try:
+        series = load_prices()
+    except Exception as exc:  # netwerkfout: niets overschrijven, wel loggen
+        msg = f"{run_at:%Y-%m-%d %H:%M} FOUT bij ophalen prijzen: {exc}"
+        with open(LOGS / "update.log", "a", encoding="utf-8") as f:
+            f.write(msg + "\n")
+        print(msg, file=sys.stderr)
+        return 1
+
+    # zelfde datadag opnieuw gedraaid: vergelijk met de run daarvóór
+    if prev and prev["data_date"] == d2s(series[-1][0]):
+        log.pop()
+        prev = log[-1] if log else None
+
+    idx = dict(series)
+    height, avg_block = block_info()
+    aths = find_aths(series)
+    cycle_tops = [a for a in aths if a["kind"] == "cycle"]
+    bottoms = find_cycle_bottoms(series, cycle_tops)
+    halvings = halving_windows(series, idx, height, avg_block)
+    stats = cycle_stats(series, idx, halvings, cycle_tops, bottoms)
+    now = current_position(series, halvings, cycle_tops, bottoms, stats, aths)
+    events = enrich_events(series, idx)
+    atl = min(series, key=lambda x: x[1])
+
+    # 7-daagse verandering
+    _, p7 = price_on(series, idx, series[-1][0] - timedelta(days=7))
+    now["change_7d"] = pct(p7, series[-1][1])
+    now["block_height"] = height
+
+    since = s2d(prev["data_date"]) if prev else series[-1][0] - timedelta(days=7)
+    moves = big_moves(series, since)
+    new_aths = [a for a in aths if prev and a["date"] > prev["data_date"]]
+
+    summary = dict(
+        generated=run_at.isoformat(timespec="seconds"),
+        source="blockchain.info — gemiddelde dagprijs (USD) over grote beurzen",
+        first_date=d2s(series[0][0]), last_date=d2s(series[-1][0]),
+        atl=dict(date=d2s(atl[0]), price=rnd(atl[1])),
+        now=now, aths=aths, cycle_bottoms=bottoms, halvings=halvings,
+        cycles=stats, window_days=WINDOW,
+    )
+
+    epoch = date(1970, 1, 1)
+    prices_out = [[(d - epoch).days, rnd(p)] for d, p in series]
+    (DATA / "prices.json").write_text(json.dumps(prices_out, separators=(",", ":")))
+    (DATA / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
+    (DATA / "events_enriched.json").write_text(json.dumps(events, ensure_ascii=False, indent=1))
+
+    entry = dict(
+        run=run_at.isoformat(timespec="seconds"), data_date=now["date"], price=now["price"],
+        change_7d=now["change_7d"], change_since_prev=pct(prev["price"], now["price"]) if prev else None,
+        ath=now["ath"]["price"], ath_date=now["ath"]["date"], drawdown=now["drawdown_from_ath"],
+        days_since_halving=now["days_since_halving"], days_to_next_halving=now["days_to_next_halving"],
+        cycle_progress=now["cycle_progress"], phase=now["phase"], block_height=height,
+        next_halving_est=now["next_halving_est"],
+        big_moves=moves, new_aths=[dict(date=a["date"], price=a["price"]) for a in new_aths],
+    )
+    log.append(entry)
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1))
+    (SNAP / f"{now['date']}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
+
+    csv_path = LOGS / "weekly_history.csv"
+    new_csv = not csv_path.exists()
+    with open(csv_path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new_csv:
+            w.writerow(["run", "data_date", "price", "change_7d", "ath", "drawdown_pct",
+                        "days_since_halving", "days_to_next_halving", "cycle_progress_pct",
+                        "phase", "block_height", "next_halving_est"])
+        w.writerow([entry["run"], entry["data_date"], entry["price"], entry["change_7d"],
+                    entry["ath"], entry["drawdown"], entry["days_since_halving"],
+                    entry["days_to_next_halving"], entry["cycle_progress"], entry["phase"],
+                    height, entry["next_halving_est"]])
+
+    line = (f"{run_at:%Y-%m-%d %H:%M} OK  BTC ${now['price']:,.0f}  7d {now['change_7d']:+.1f}%  "
+            f"ATH ${now['ath']['price']:,.0f} ({now['ath']['date']})  drawdown -{now['drawdown_from_ath']}%  "
+            f"dag {now['days_since_halving']} na halving ({now['cycle_progress']}%)  fase: {now['phase']}  "
+            f"volgende halving ~{now['next_halving_est']}")
+    if moves:
+        line += "  | grote bewegingen: " + ", ".join(f"{m['date']} {m['change_7d']:+.0f}%" for m in moves)
+    if new_aths:
+        line += "  | NIEUWE ATH: " + ", ".join(f"{a['date']} ${a['price']:,.0f}" for a in new_aths)
+    with open(LOGS / "update.log", "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

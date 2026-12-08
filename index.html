@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BTC Cyclus</title>
+<meta name="description" content="Waar staan we in de 4-jarige bitcoin-cyclus? ATH's, bodems, halvings en gebeurtenissen.">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BTC Cyclus">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">₿</span> BTC Cyclus</div>
+  <div class="updated" id="updated">laden…</div>
+</header>
+
+<main>
+  <!-- ======================= NU ======================= -->
+  <section id="tab-nu" class="tab active">
+    <div class="price-card">
+      <div class="price-row">
+        <div>
+          <div class="label">Bitcoin <span id="live-badge" class="badge">data</span></div>
+          <div class="price" id="price">–</div>
+        </div>
+        <div class="chg" id="chg7">–</div>
+      </div>
+      <div class="phase" id="phase">–</div>
+    </div>
+
+    <div class="card clock-card">
+      <h2>Positie in de 4-jarige cyclus</h2>
+      <div class="clock-wrap"><svg id="clock" viewBox="-22 -4 344 308" role="img" aria-label="Cyclusklok"></svg></div>
+      <div class="clock-cap" id="clock-cap"></div>
+      <div class="legend-row">
+        <span><i class="sw sw-exp"></i>Bull na halving</span>
+        <span><i class="sw sw-top"></i>Hist. top-zone</span>
+        <span><i class="sw sw-bear"></i>Bear</span>
+        <span><i class="sw sw-bot"></i>Hist. bodem-zone</span>
+        <span><i class="sw sw-pre"></i>500 d vóór halving</span>
+        <span><i class="dot small" style="background:var(--ath)"></i>vorige toppen</span>
+        <span><i class="dot small" style="background:var(--atl)"></i>vorige bodems</span>
+        <span><i class="dot small" style="background:var(--accent)"></i>vandaag</span>
+      </div>
+    </div>
+
+    <div class="grid" id="stats"></div>
+
+    <div class="card">
+      <h2>Vergelijking met vorige cycli</h2>
+      <div class="table-wrap"><table class="cmp" id="cmp"></table></div>
+      <p class="note">Dagen geteld vanaf de halving. Prijzen = gemiddelde dagprijs (geen intraday-pieken).</p>
+    </div>
+
+    <div class="card" id="insight"></div>
+  </section>
+
+  <!-- ======================= GRAFIEK ======================= -->
+  <section id="tab-grafiek" class="tab">
+    <div class="card chart-card">
+      <div class="chips" id="ranges">
+        <button data-r="all" class="on">Alles</button>
+        <button data-r="c1">2010–14</button>
+        <button data-r="c2">2014–18</button>
+        <button data-r="c3">2018–22</button>
+        <button data-r="c4">2022–26</button>
+        <button data-r="now">Nu</button>
+      </div>
+      <div class="chart-box tall"><canvas id="main"></canvas></div>
+      <div class="chips toggles" id="layers">
+        <button data-l="ath" class="on">ATH</button>
+        <button data-l="atl" class="on">Bodems</button>
+        <button data-l="halving" class="on">Halvings</button>
+        <button data-l="win" class="on">±500 d</button>
+        <button data-l="ev" class="on">Nieuws</button>
+      </div>
+      <p class="note">Knijp om te zoomen, sleep om te schuiven. Tik op een stip voor uitleg.</p>
+    </div>
+    <div class="card info" id="info"><span class="muted">Tik op een stip (ATH, bodem, halving of nieuws) voor details.</span></div>
+    <div class="card legend">
+      <div><i class="dot" style="background:var(--ath)"></i>Cyclus-ATH (top die ≥ 1 jaar standhield)</div>
+      <div><i class="dot small" style="background:var(--ath)"></i>Tussentijdse ATH (daarna ≥ 25% gedaald)</div>
+      <div><i class="dot" style="background:var(--atl)"></i>Cyclusbodem (ATL van de cyclus)</div>
+      <div><i class="bar" style="background:var(--halving)"></i>Halving · <i class="box pre"></i>500 d vóór · <i class="box post"></i>500 d na</div>
+      <div><i class="dot" style="background:var(--pos)"></i>Positief nieuws · <i class="dot" style="background:var(--neg)"></i>Negatief · <i class="dot" style="background:var(--neu)"></i>Neutraal</div>
+    </div>
+  </section>
+
+  <!-- ======================= HALVINGS ======================= -->
+  <section id="tab-halvings" class="tab">
+    <div class="card chart-card">
+      <h2>Alle cycli over elkaar</h2>
+      <p class="note top">Prijs t.o.v. de halvingdag (1× = prijs op halving). X-as = dagen voor/na halving.</p>
+      <div class="chart-box"><canvas id="overlay"></canvas></div>
+    </div>
+    <div id="halving-cards"></div>
+  </section>
+
+  <!-- ======================= TIJDLIJN ======================= -->
+  <section id="tab-tijdlijn" class="tab">
+    <div class="chips sticky" id="ev-filter">
+      <button data-f="all" class="on">Alles</button>
+      <button data-f="pos">▲ Stijging</button>
+      <button data-f="neg">▼ Daling</button>
+      <button data-f="key">ATH / bodem / halving</button>
+    </div>
+    <ol class="timeline" id="timeline"></ol>
+  </section>
+
+  <!-- ======================= LOG ======================= -->
+  <section id="tab-log" class="tab">
+    <div class="card">
+      <h2>Wekelijks logboek</h2>
+      <p class="note top">Elke week wordt automatisch een update gedraaid en hier bewaard.</p>
+      <ol class="log" id="log"></ol>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom" id="nav">
+  <button data-t="nu" class="on"><span>◎</span>Nu</button>
+  <button data-t="grafiek"><span>📈</span>Grafiek</button>
+  <button data-t="halvings"><span>⛏</span>Halvings</button>
+  <button data-t="tijdlijn"><span>☰</span>Tijdlijn</button>
+  <button data-t="log"><span>🗒</span>Log</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
