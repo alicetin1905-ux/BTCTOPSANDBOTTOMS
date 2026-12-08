@@ -192,10 +192,10 @@ async function livePrice() {
   }
 }
 // Zakt de Bybit .P-prijs onder de bewaarde cyclus-low, dan meteen overal aanpassen (zonder op de weekupdate te wachten).
-function applyLiveLow(lo) {
+function applyLiveLow(lo, day) {
   const s = S.summary, b = s.cycle_bottoms[s.cycle_bottoms.length - 1];
   if (!b || b.confirmed || lo >= b.price) return false;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = day || new Date().toISOString().slice(0, 10);
   const top = s.aths.find((a) => a.date === b.after_top);
   Object.assign(b, { price: Math.round(lo * 10) / 10, date: today, days_from_top: daysBetween(b.after_top, today),
     drawdown: Math.round((1 - lo / top.price) * 1000) / 10, source: "Bybit BTCUSDT.P (intraday, live)" });
@@ -212,7 +212,21 @@ function applyLiveLow(lo) {
   if (S.charts.main) buildMain();
   return true;
 }
+// Bij het openen: laagste prijs sinds de top uit de Bybit .P-dagkaarsen (vangt ook lows die de weekupdate miste).
+async function syncBybitLow() {
+  try {
+    const b = S.summary.cycle_bottoms[S.summary.cycle_bottoms.length - 1];
+    if (!b || b.confirmed) return;
+    const start = ms(b.after_top) + DAY;
+    const r = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&start=${start}&limit=1000`, { cache: "no-store" });
+    const rows = (await r.json()).result.list;
+    if (!rows || !rows.length) return;
+    const m = rows.reduce((a, x) => (+x[3] < +a[3] ? x : a));
+    applyLiveLow(+m[3], new Date(+m[0]).toISOString().slice(0, 10));
+  } catch (e) { /* Bybit onbereikbaar: bewaarde waarde blijft */ }
+}
 function startLive() {
+  syncBybitLow();
   livePrice();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
