@@ -374,5 +374,29 @@
   "text": "Aankondiging van 100% heffing op China; grootste liquidatie ooit (~$19 mld).",
   "price": 121684.0,
   "change_30d": -15.9
+ },
+ {
+  "date": "2026-12-02",
+  "type": "neg",
+  "title": "Waarschuwing over AI en cryptografie",
+  "text": "NSA, CISA en het Witte Huis melden dat Amerikaanse AI-bedrijven zwaktes in cryptografie vonden. Geen directe dreiging, maar overstap naar post-quantum moet versnellen. Begin van de onrust.",
+  "price": 59617.0,
+  "change_30d": null
+ },
+ {
+  "date": "2026-12-05",
+  "type": "neg",
+  "title": "AI vindt zwakte in cryptografie",
+  "text": "Anthropic en OpenAI bevestigen dat hun modellen los van elkaar zwaktes vonden in de wiskunde achter cryptografie. Angst over de veiligheid van BTC-handtekeningen, ETF-uitstroom en gedwongen verkopen: weekendcrash tot ~$41.000 intraday, onder de 'realized price'. Bitcoin zelf werd niet gekraakt.",
+  "price": 45185.0,
+  "change_30d": null
+ },
+ {
+  "date": "2026-12-08",
+  "type": "pos",
+  "title": "Bitcoin werkt aan quantumveilige upgrade",
+  "text": "Negen Bitcoin-ontwikkelaars beloven tegen eind januari voorstellen voor quantumbestendige handtekeningen, gesteund door BlackRock, Fidelity, Coinbase en Strategy. Anthropic verbiedt Claude om nieuwe aanvallen op cryptografie te ontwikkelen. Prijs herstelt deels.",
+  "price": 47490.0,
+  "change_30d": null
  }
 ]
