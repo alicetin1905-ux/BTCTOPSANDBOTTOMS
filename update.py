@@ -46,11 +46,18 @@ WINDOW = 500                 # dagen voor/na halving
 CYCLE_TOP_MIN_DAYS = 365     # een ATH die >= 1 jaar niet gebroken werd = cyclus-top
 SECONDARY_DD = 0.25          # tussentijdse ATH: daarna >= 25% gedaald voor nieuwe ATH
 BIG_MOVE = 0.15              # weekbeweging >= 15% wordt gelogd als 'grote beweging'
+UNEXPLAINED_FROM = date(2024, 1, 1)   # grote bewegingen vanaf hier zonder gebeurtenis = 'onverklaard'
+UNEXPLAINED_DAYS = 10        # gebeurtenis binnen zoveel dagen telt als verklaring
 
 UA = {"User-Agent": "btc-cycle-tracker/1.0"}
 # Huidige cyclus: echte intraday-top en -bodem van de Bybit perpetual (BTCUSDT.P)
 BYBIT_KLINE = "https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&start={start}&limit=1000"
 BYBIT_CACHE = DATA / "bybit_cycle.json"   # laatste geslaagde waarde (Bybit blokkeert o.a. Amerikaanse servers)
+# Dagkaarsen (hoog/laag) voor de intraday-waarden bij gebeurtenissen
+BYBIT_START = date(2020, 3, 25)            # eerste dag van BTCUSDT.P
+BITSTAMP_START = date(2011, 8, 18)         # eerste dag Bitstamp BTC/USD
+BITSTAMP_OHLC = "https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=1000&start={start}"
+OHLC_CACHE = DATA / "ohlc_daily.json"
 
 
 # ---------------------------------------------------------------- helpers
@@ -303,7 +310,67 @@ def current_position(series, halvings, cycle_tops, bottoms, stats, all_aths):
     )
 
 
-def enrich_events(series, idx):
+def _ts(d: date) -> int:
+    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
+
+
+def _bybit_range(start_day: date, end_day: date):
+    """Bybit BTCUSDT.P dagkaarsen [(dag, hoog, laag)] tussen start_day en end_day (per 1000 dagen)."""
+    out = {}
+    d = start_day
+    while d <= end_day:
+        e = min(d + timedelta(days=999), end_day)
+        url = BYBIT_KLINE.format(start=_ts(d) * 1000) + f"&end={_ts(e) * 1000 + 86_399_000}"
+        for r in fetch_json(url)["result"]["list"]:
+            out[datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date()] = (float(r[2]), float(r[3]))
+        d = e + timedelta(days=1)
+    return out
+
+
+def _bitstamp_range(start_day: date, end_day: date):
+    out = {}
+    t = _ts(start_day)
+    while t <= _ts(end_day):
+        rows = fetch_json(BITSTAMP_OHLC.format(start=t))["data"]["ohlc"]
+        if not rows:
+            break
+        for r in rows:
+            out[datetime.fromtimestamp(int(r["timestamp"]), timezone.utc).date()] = (float(r["high"]), float(r["low"]))
+        t = int(rows[-1]["timestamp"]) + 86400
+        if len(rows) < 1000:
+            break
+    return out
+
+
+def load_ohlc(last_day: date):
+    """Dagelijkse hoog/laag van Bybit .P (vanaf 2020) en Bitstamp (vanaf 2011), met cache in data/ohlc_daily.json.
+    Alleen ontbrekende dagen worden opgehaald; de laatste bewaarde dag wordt altijd ververst (kan onvolledig zijn)."""
+    cache = json.loads(OHLC_CACHE.read_text()) if OHLC_CACHE.exists() else {}
+    res, status = {}, {}
+    for name, first, fetch in (("bybit", BYBIT_START, _bybit_range), ("bitstamp", BITSTAMP_START, _bitstamp_range)):
+        rows = {s2d(d): (h, l) for d, h, l in cache.get(name, [])}
+        start = max(rows) if rows else first
+        try:
+            rows.update(fetch(start, last_day + timedelta(days=1)))
+            status[name] = "live"
+        except Exception:
+            status[name] = "cache" if rows else "geen"
+        res[name] = rows
+    OHLC_CACHE.write_text(json.dumps({k: [[d2s(d), round(h, 2), round(l, 2)] for d, (h, l) in sorted(v.items())]
+                                      for k, v in res.items()}, separators=(",", ":")))
+    return res, status
+
+
+def day_range(ohlc, d: date):
+    """(hoog, laag, bron) van een dag: Bybit .P als die er is, anders Bitstamp."""
+    for name, label in (("bybit", "Bybit .P"), ("bitstamp", "Bitstamp")):
+        if d in ohlc.get(name, {}):
+            h, l = ohlc[name][d]
+            return dict(high=round(h, 1), low=round(l, 1), src=label)
+    return None
+
+
+def enrich_events(series, idx, ohlc):
     path = DATA / "events.json"
     events = json.loads(path.read_text(encoding="utf-8"))
     for e in events:
@@ -312,8 +379,16 @@ def enrich_events(series, idx):
         _, p30 = price_on(series, idx, d + timedelta(days=30))
         e["price"] = rnd(p0)
         e["change_30d"] = pct(p0, p30) if d + timedelta(days=30) <= series[-1][0] else None
+        e["day"] = day_range(ohlc, d)
     events.sort(key=lambda e: e["date"])
     return events
+
+
+def unexplained(moves, events):
+    """Grote weekbewegingen zonder gebeurtenis in de buurt: hier ontbreekt nog een oorzaak."""
+    ed = [s2d(e["date"]) for e in events]
+    return [m for m in moves if s2d(m["date"]) >= UNEXPLAINED_FROM
+            and not any(abs((s2d(m["date"]) - d).days) <= UNEXPLAINED_DAYS for d in ed)]
 
 
 def big_moves(series, since: date | None):
@@ -437,7 +512,9 @@ def main() -> int:
                 h["window_high"] = dict(date=t["date"], price=t["price"])
     stats = cycle_stats(series, idx, halvings, cycle_tops, bottoms)
     now = current_position(series, halvings, cycle_tops, bottoms, stats, aths)
-    events = enrich_events(series, idx)
+    ohlc, ohlc_status = load_ohlc(series[-1][0])
+    events = enrich_events(series, idx, ohlc)
+    open_moves = unexplained(big_moves(series, None), events)
     atl = min(series, key=lambda x: x[1])
 
     # 7-daagse verandering
@@ -457,6 +534,9 @@ def main() -> int:
         now=now, aths=aths, cycle_bottoms=bottoms, halvings=halvings,
         cycles=stats, window_days=WINDOW,
         bybit_low_source=bybit_src,
+        ohlc_source=ohlc_status,
+        unexplained_moves=open_moves,
+        unexplained_rule=dict(min_move=BIG_MOVE * 100, days=UNEXPLAINED_DAYS, since=d2s(UNEXPLAINED_FROM)),
     )
 
     epoch = date(1970, 1, 1)
@@ -472,7 +552,8 @@ def main() -> int:
         days_since_halving=now["days_since_halving"], days_to_next_halving=now["days_to_next_halving"],
         cycle_progress=now["cycle_progress"], phase=now["phase"], block_height=height,
         next_halving_est=now["next_halving_est"],
-        big_moves=moves, new_aths=[dict(date=a["date"], price=a["price"]) for a in new_aths],
+        big_moves=moves, unexplained=unexplained(moves, events), open_unexplained=len(open_moves),
+        new_aths=[dict(date=a["date"], price=a["price"]) for a in new_aths],
         cycle_low=bottoms[-1]["price"] if bottoms else None, cycle_low_date=bottoms[-1]["date"] if bottoms else None,
         cycle_low_source=bottoms[-1].get("source", "daggemiddelde") if bottoms else None,
     )
@@ -504,6 +585,8 @@ def main() -> int:
                  f"{'Bybit .P' + (' cache' if bybit_src == 'cache' else '') if b.get('source') else 'daggemiddelde'})")
     if moves:
         line += "  | grote bewegingen: " + ", ".join(f"{m['date']} {m['change_7d']:+.0f}%" for m in moves)
+    if open_moves:
+        line += f"  | ONVERKLAARD ({len(open_moves)}): " + ", ".join(f"{m['date']} {m['change_7d']:+.0f}%" for m in open_moves)
     if new_aths:
         line += "  | NIEUWE ATH: " + ", ".join(f"{a['date']} ${a['price']:,.0f}" for a in new_aths)
     with open(LOGS / "update.log", "a", encoding="utf-8") as f:

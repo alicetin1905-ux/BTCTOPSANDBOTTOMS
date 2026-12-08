@@ -5,7 +5,8 @@
   "title": "Genesis block",
   "text": "Satoshi Nakamoto mint het allereerste bitcoin-blok.",
   "price": null,
-  "change_30d": null
+  "change_30d": null,
+  "day": null
  },
  {
   "date": "2010-05-22",
@@ -13,7 +14,8 @@
   "title": "Bitcoin Pizza Day",
   "text": "10.000 BTC betaald voor twee pizza's (~$41): de eerste echte aankoop.",
   "price": null,
-  "change_30d": null
+  "change_30d": null,
+  "day": null
  },
  {
   "date": "2010-07-18",
@@ -21,7 +23,8 @@
   "title": "Mt.Gox start",
   "text": "Mt.Gox opent als bitcoin-beurs; handel wordt veel toegankelijker.",
   "price": null,
-  "change_30d": null
+  "change_30d": null,
+  "day": null
  },
  {
   "date": "2011-02-09",
@@ -29,7 +32,8 @@
   "title": "BTC = $1",
   "text": "Bitcoin bereikt voor het eerst pariteit met de dollar.",
   "price": 0.91,
-  "change_30d": -2.2
+  "change_30d": -2.2,
+  "day": null
  },
  {
   "date": "2011-06-19",
@@ -37,7 +41,8 @@
   "title": "Mt.Gox gehackt",
   "text": "Hack van de grootste beurs; begin van de bear-markt van 2011 (−93%).",
   "price": 17.6,
-  "change_30d": -20.9
+  "change_30d": -20.9,
+  "day": null
  },
  {
   "date": "2013-03-16",
@@ -45,7 +50,12 @@
   "title": "Cyprus-bankencrisis",
   "text": "Spaarders verliezen geld bij een bail-in; interesse in BTC als alternatief stijgt.",
   "price": 46.9,
-  "change_30d": 113.2
+  "change_30d": 113.2,
+  "day": {
+   "high": 47.0,
+   "low": 46.6,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2013-04-10",
@@ -53,7 +63,12 @@
   "title": "Mt.Gox overbelast",
   "text": "Flash crash van ~$260 naar ~$50 toen de beurs het volume niet aankon.",
   "price": 231.0,
-  "change_30d": -51.2
+  "change_30d": -51.2,
+  "day": {
+   "high": 259.3,
+   "low": 70.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2013-10-02",
@@ -61,7 +76,12 @@
   "title": "Silk Road gesloten",
   "text": "FBI sluit de darknet-markt en neemt BTC in beslag.",
   "price": 128.0,
-  "change_30d": 59.6
+  "change_30d": 59.6,
+  "day": {
+   "high": 127.8,
+   "low": 85.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2013-11-18",
@@ -69,7 +89,12 @@
   "title": "Positieve Senaatshoorzitting",
   "text": "VS-overheid toont zich open voor bitcoin; prijs schiet voorbij $700.",
   "price": 475.0,
-  "change_30d": 41.8
+  "change_30d": 41.8,
+  "day": {
+   "high": 669.5,
+   "low": 471.2,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2013-12-05",
@@ -77,7 +102,12 @@
   "title": "China verbiedt banken",
   "text": "Chinese centrale bank verbiedt financiële instellingen om met BTC te werken.",
   "price": 1137.0,
-  "change_30d": -29.0
+  "change_30d": -29.0,
+  "day": {
+   "high": 1138.6,
+   "low": 848.4,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2014-02-25",
@@ -85,7 +115,12 @@
   "title": "Mt.Gox valt om",
   "text": "Beurs gaat offline; ~850.000 BTC verdwenen. Lange bear-markt volgt.",
   "price": 543.0,
-  "change_30d": 6.6
+  "change_30d": 6.6,
+  "day": {
+   "high": 545.8,
+   "low": 400.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2016-08-02",
@@ -93,7 +128,12 @@
   "title": "Bitfinex gehackt",
   "text": "~120.000 BTC gestolen bij Bitfinex.",
   "price": 606.0,
-  "change_30d": -5.7
+  "change_30d": -5.7,
+  "day": {
+   "high": 613.0,
+   "low": 465.3,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2017-03-10",
@@ -101,7 +141,12 @@
   "title": "SEC wijst ETF af",
   "text": "Winklevoss bitcoin-ETF wordt afgewezen.",
   "price": 1192.0,
-  "change_30d": -0.7
+  "change_30d": -0.7,
+  "day": {
+   "high": 1350.0,
+   "low": 975.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2017-08-01",
@@ -109,7 +154,12 @@
   "title": "Bitcoin Cash fork",
   "text": "Hard fork na het debat over blokgrootte.",
   "price": 2863.0,
-  "change_30d": 60.1
+  "change_30d": 60.1,
+  "day": {
+   "high": 2929.2,
+   "low": 2615.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2017-08-24",
@@ -117,7 +167,12 @@
   "title": "SegWit actief",
   "text": "SegWit-upgrade geactiveerd; schaaldebat voorlopig beslecht.",
   "price": 4134.0,
-  "change_30d": -12.8
+  "change_30d": -12.8,
+  "day": {
+   "high": 4350.0,
+   "low": 4082.6,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2017-09-04",
@@ -125,7 +180,12 @@
   "title": "China verbiedt ICO's",
   "text": "ICO-verbod en sluiting van Chinese beurzen kort daarna.",
   "price": 4604.0,
-  "change_30d": -6.4
+  "change_30d": -6.4,
+  "day": {
+   "high": 4614.0,
+   "low": 4058.5,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2017-12-10",
@@ -133,7 +193,12 @@
   "title": "Bitcoin-futures (CBOE/CME)",
   "text": "Start van gereguleerde futures; markeert de top van de cyclus.",
   "price": 14652.0,
-  "change_30d": 2.1
+  "change_30d": 2.1,
+  "day": {
+   "high": 15385.0,
+   "low": 13011.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2018-01-26",
@@ -141,7 +206,12 @@
   "title": "Coincheck-hack & Korea",
   "text": "$530 mln gestolen bij Coincheck; Zuid-Korea treedt op tegen crypto.",
   "price": 11151.0,
-  "change_30d": -13.0
+  "change_30d": -13.0,
+  "day": {
+   "high": 11635.0,
+   "low": 10263.3,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2018-11-15",
@@ -149,7 +219,12 @@
   "title": "BCH 'hash war'",
   "text": "Strijd rond Bitcoin Cash; BTC zakt door $6.000 richting $3.200.",
   "price": 5757.0,
-  "change_30d": -43.7
+  "change_30d": -43.7,
+  "day": {
+   "high": 5641.0,
+   "low": 5199.8,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2019-06-18",
@@ -157,7 +232,12 @@
   "title": "Facebook Libra",
   "text": "Aankondiging van Libra; rally naar ~$13.800.",
   "price": 9327.0,
-  "change_30d": 3.7
+  "change_30d": 3.7,
+  "day": {
+   "high": 9361.9,
+   "low": 8918.0,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2020-03-12",
@@ -165,7 +245,12 @@
   "title": "COVID 'Black Thursday'",
   "text": "Wereldwijde paniek; BTC −50% in twee dagen.",
   "price": 7937.0,
-  "change_30d": -13.4
+  "change_30d": -13.4,
+  "day": {
+   "high": 7969.9,
+   "low": 4776.6,
+   "src": "Bitstamp"
+  }
  },
  {
   "date": "2020-08-11",
@@ -173,7 +258,12 @@
   "title": "MicroStrategy koopt BTC",
   "text": "Eerste beursgenoteerd bedrijf met BTC als reservemiddel (21.454 BTC).",
   "price": 11893.0,
-  "change_30d": -14.0
+  "change_30d": -14.0,
+  "day": {
+   "high": 11934.5,
+   "low": 11144.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2020-10-21",
@@ -181,7 +271,12 @@
   "title": "PayPal opent crypto",
   "text": "Miljoenen gebruikers kunnen BTC kopen via PayPal.",
   "price": 11925.0,
-  "change_30d": 49.4
+  "change_30d": 49.4,
+  "day": {
+   "high": 13239.5,
+   "low": 11888.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-02-08",
@@ -189,7 +284,12 @@
   "title": "Tesla koopt $1,5 mld",
   "text": "Tesla maakt een BTC-aankoop van $1,5 miljard bekend.",
   "price": 38928.0,
-  "change_30d": 41.0
+  "change_30d": 41.0,
+  "day": {
+   "high": 46990.0,
+   "low": 38061.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-04-14",
@@ -197,7 +297,12 @@
   "title": "Coinbase-beursgang",
   "text": "Coinbase naar de beurs; markeert een lokale top rond $64.000.",
   "price": 63554.0,
-  "change_30d": -21.8
+  "change_30d": -21.8,
+  "day": {
+   "high": 64943.5,
+   "low": 61509.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-05-12",
@@ -205,7 +310,12 @@
   "title": "Tesla stopt BTC-betalingen",
   "text": "Milieuzorgen; begin van een scherpe correctie.",
   "price": 56750.0,
-  "change_30d": -35.3
+  "change_30d": -35.3,
+  "day": {
+   "high": 57929.5,
+   "low": 48600.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-05-19",
@@ -213,7 +323,12 @@
   "title": "China crackdown",
   "text": "Nieuwe Chinese maatregelen; crash naar ~$30.000.",
   "price": 42912.0,
-  "change_30d": -11.3
+  "change_30d": -11.3,
+  "day": {
+   "high": 43598.5,
+   "low": 28801.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-06-21",
@@ -221,7 +336,12 @@
   "title": "China mining-verbod",
   "text": "Chinese miners moeten stoppen; hashrate halveert tijdelijk.",
   "price": 35592.0,
-  "change_30d": -16.3
+  "change_30d": -16.3,
+  "day": {
+   "high": 35737.5,
+   "low": 31265.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-09-07",
@@ -229,7 +349,12 @@
   "title": "El Salvador",
   "text": "Eerste land met BTC als wettig betaalmiddel.",
   "price": 52677.0,
-  "change_30d": 5.1
+  "change_30d": 5.1,
+  "day": {
+   "high": 52858.0,
+   "low": 42330.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-10-19",
@@ -237,7 +362,12 @@
   "title": "Eerste VS futures-ETF",
   "text": "ProShares BITO start; aanloop naar de ATH van november.",
   "price": 61972.0,
-  "change_30d": -2.6
+  "change_30d": -2.6,
+  "day": {
+   "high": 64480.0,
+   "low": 61367.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2021-11-14",
@@ -245,7 +375,12 @@
   "title": "Taproot",
   "text": "Taproot-upgrade geactiveerd.",
   "price": 64421.0,
-  "change_30d": -27.4
+  "change_30d": -27.4,
+  "day": {
+   "high": 65530.0,
+   "low": 63650.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2022-03-16",
@@ -253,7 +388,12 @@
   "title": "Fed verhoogt rente",
   "text": "Begin van de snelste renteverhogingen in decennia.",
   "price": 39321.0,
-  "change_30d": 1.6
+  "change_30d": 1.6,
+  "day": {
+   "high": 41737.0,
+   "low": 38750.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2022-05-09",
@@ -261,7 +401,12 @@
   "title": "Terra/LUNA stort in",
   "text": "Stablecoin UST verliest zijn koppeling; $40 mld weggevaagd.",
   "price": 34082.0,
-  "change_30d": -8.7
+  "change_30d": -8.7,
+  "day": {
+   "high": 34258.0,
+   "low": 30018.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2022-06-13",
@@ -269,7 +414,12 @@
   "title": "Celsius & 3AC",
   "text": "Celsius bevriest opnames; Three Arrows Capital gaat failliet.",
   "price": 26593.0,
-  "change_30d": -27.5
+  "change_30d": -27.5,
+  "day": {
+   "high": 26885.0,
+   "low": 21909.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2022-11-08",
@@ -277,7 +427,12 @@
   "title": "FTX valt om",
   "text": "Ineenstorting van FTX; leidt naar de cyclusbodem rond $15.500.",
   "price": 20598.0,
-  "change_30d": -18.3
+  "change_30d": -18.3,
+  "day": {
+   "high": 20672.0,
+   "low": 16800.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2023-03-10",
@@ -285,7 +440,12 @@
   "title": "SVB-bankcrisis",
   "text": "Bankfaillissementen; BTC stijgt als alternatief voor banken.",
   "price": 20363.0,
-  "change_30d": 37.3
+  "change_30d": 37.3,
+  "day": {
+   "high": 20358.1,
+   "low": 19535.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2023-06-15",
@@ -293,7 +453,12 @@
   "title": "BlackRock vraagt ETF aan",
   "text": "'s Werelds grootste vermogensbeheerder dient spot-ETF in.",
   "price": 25127.0,
-  "change_30d": 20.7
+  "change_30d": 20.7,
+  "day": {
+   "high": 25750.0,
+   "low": 24780.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2024-01-10",
@@ -301,7 +466,51 @@
   "title": "Spot-ETF's goedgekeurd",
   "text": "SEC keurt spot-bitcoin-ETF's goed; miljarden instroom volgen.",
   "price": 46143.0,
-  "change_30d": -1.8
+  "change_30d": -1.8,
+  "day": {
+   "high": 47732.0,
+   "low": 44301.0,
+   "src": "Bybit .P"
+  }
+ },
+ {
+  "date": "2024-02-12",
+  "type": "pos",
+  "title": "BTC terug boven $50.000",
+  "text": "Eerste keer sinds december 2021, gedragen door miljarden instroom in de nieuwe spot-ETF's (BlackRock en Fidelity elk > $3 mld) en de naderende halving.",
+  "price": 48302.0,
+  "change_30d": 48.0,
+  "day": {
+   "high": 50439.2,
+   "low": 47712.8,
+   "src": "Bybit .P"
+  }
+ },
+ {
+  "date": "2024-03-05",
+  "type": "pos",
+  "title": "Nieuwe ATH vóór de halving",
+  "text": "Voor het eerst een record vóór een halving (~$69.200), gedreven door ETF-instroom. Dezelfde dag een flash crash naar ~$59.700 met ~$1 mld liquidaties; een week later volgt ~$73.000.",
+  "price": 68378.0,
+  "change_30d": -3.5,
+  "day": {
+   "high": 69387.2,
+   "low": 59111.0,
+   "src": "Bybit .P"
+  }
+ },
+ {
+  "date": "2024-07-13",
+  "type": "pos",
+  "title": "Duitse overheid klaar met verkopen",
+  "text": "De Duitse staat verkocht in een maand bijna 50.000 BTC; op 12 juli was de wallet leeg. Samen met een lagere Amerikaanse inflatie zorgde het einde van die verkoopdruk voor een herstel naar ~$65.000.",
+  "price": 57908.0,
+  "change_30d": 1.4,
+  "day": {
+   "high": 59869.9,
+   "low": 57711.2,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2024-08-05",
@@ -309,7 +518,12 @@
   "title": "Yen carry-trade crash",
   "text": "Wereldwijde marktpaniek; BTC zakt kort naar ~$49.000.",
   "price": 58116.0,
-  "change_30d": -1.2
+  "change_30d": -1.2,
+  "day": {
+   "high": 58278.3,
+   "low": 48914.1,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2024-11-05",
@@ -317,7 +531,12 @@
   "title": "Trump wint verkiezingen",
   "text": "Pro-crypto regering; sterke rally.",
   "price": 67809.0,
-  "change_30d": 45.7
+  "change_30d": 45.7,
+  "day": {
+   "high": 70540.0,
+   "low": 67449.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2024-12-05",
@@ -325,7 +544,12 @@
   "title": "BTC > $100.000",
   "text": "Bitcoin breekt voor het eerst door $100.000.",
   "price": 98769.0,
-  "change_30d": -0.7
+  "change_30d": -0.7,
+  "day": {
+   "high": 104698.8,
+   "low": 90530.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-01-20",
@@ -333,7 +557,12 @@
   "title": "Inauguratie Trump",
   "text": "Nieuwe ATH rond $109.000.",
   "price": 101217.0,
-  "change_30d": -5.6
+  "change_30d": -5.6,
+  "day": {
+   "high": 109951.7,
+   "low": 99500.1,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-02-21",
@@ -341,7 +570,12 @@
   "title": "Bybit-hack",
   "text": "$1,5 miljard gestolen: grootste crypto-hack ooit.",
   "price": 98331.0,
-  "change_30d": -14.8
+  "change_30d": -14.8,
+  "day": {
+   "high": 99454.2,
+   "low": 94832.2,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-03-06",
@@ -349,7 +583,12 @@
   "title": "Strategische BTC-reserve VS",
   "text": "Executive order voor een Strategic Bitcoin Reserve.",
   "price": 90609.0,
-  "change_30d": -7.5
+  "change_30d": -7.5,
+  "day": {
+   "high": 92781.6,
+   "low": 87800.1,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-04-02",
@@ -357,7 +596,12 @@
   "title": "'Liberation Day'-heffingen",
   "text": "Brede VS-importheffingen; BTC zakt naar ~$75.000.",
   "price": 85186.0,
-  "change_30d": 13.3
+  "change_30d": 13.3,
+  "day": {
+   "high": 88560.1,
+   "low": 82281.9,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-07-18",
@@ -365,7 +609,12 @@
   "title": "GENIUS Act",
   "text": "Eerste VS-stablecoinwet ondertekend tijdens 'Crypto Week'.",
   "price": 119277.0,
-  "change_30d": -1.5
+  "change_30d": -1.5,
+  "day": {
+   "high": 120896.9,
+   "low": 116822.1,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-10-10",
@@ -373,7 +622,12 @@
   "title": "100%-heffing China",
   "text": "Aankondiging van 100% heffing op China; grootste liquidatie ooit (~$19 mld).",
   "price": 121684.0,
-  "change_30d": -15.9
+  "change_30d": -15.9,
+  "day": {
+   "high": 122490.0,
+   "low": 101045.9,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2025-11-21",
@@ -381,7 +635,12 @@
   "title": "BTC onder $85.000",
   "text": "Eerste keer sinds april: hoop op Fed-renteverlaging vervaagt, ~$1 mld ETF-uitstroom op één dag ($3,5 mld in november), $1,7 mld liquidaties en een verkoopgolf in tech/AI. BTC wist zijn winst van 2025 uit.",
   "price": 86467.0,
-  "change_30d": 2.2
+  "change_30d": 2.2,
+  "day": {
+   "high": 87460.0,
+   "low": 80607.9,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-01-14",
@@ -389,7 +648,12 @@
   "title": "Rally naar $97.000",
   "text": "BTC als 'veilige haven' na het strafonderzoek naar Fed-voorzitter Powell; Senaat werkt aan de crypto-marktwet en ETF's halen weer honderden miljoenen per dag binnen. Hoogste koers van 2026.",
   "price": 95334.0,
-  "change_30d": -30.6
+  "change_30d": -30.6,
+  "day": {
+   "high": 97963.2,
+   "low": 94509.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-02-05",
@@ -397,7 +661,12 @@
   "title": "Hefboomcrash naar ~$63.000",
   "text": "Meer dan $2,5 mld aan futures-posities binnen enkele uren weggevaagd, samen met ETF-uitstroom en verkopende miners. Bodem rond $63.000 op 6 februari.",
   "price": 73004.0,
-  "change_30d": -6.7
+  "change_30d": -6.7,
+  "day": {
+   "high": 73312.1,
+   "low": 62250.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-02-24",
@@ -405,7 +674,12 @@
   "title": "Wereldwijde heffing van 15%",
   "text": "Trump kondigt een algemene importheffing van 15% aan; BTC zakt opnieuw onder $63.000.",
   "price": 64620.0,
-  "change_30d": 10.3
+  "change_30d": 10.3,
+  "day": {
+   "high": 64979.7,
+   "low": 62422.3,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-06-01",
@@ -413,7 +687,12 @@
   "title": "Strategy verkoopt BTC",
   "text": "Strategy (Saylor) verkoopt voor het eerst sinds 2022 bitcoin (32 BTC, ~$2,5 mln) om dividenden op preferente aandelen te betalen. Klein bedrag, maar het 'never sell'-verhaal krijgt een deuk; BTC zakt onder $72.000.",
   "price": 73571.0,
-  "change_30d": -20.4
+  "change_30d": -20.4,
+  "day": {
+   "high": 74057.6,
+   "low": 70650.4,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-06-05",
@@ -421,7 +700,12 @@
   "title": "BTC onder $60.000",
   "text": "Laagste koers sinds oktober 2024: Strategy wordt verkoper, recorduitstroom uit ETF's richting AI-aandelen en een strengere Fed.",
   "price": 63813.0,
-  "change_30d": -1.1
+  "change_30d": -1.1,
+  "day": {
+   "high": 63954.5,
+   "low": 59081.4,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-08-21",
@@ -429,7 +713,12 @@
   "title": "Herstel naar $80.000",
   "text": "VS-Treasury breidt terugkoop van langlopende obligaties uit, zwakkere dollar, ~$1,9 mld ETF-instroom in één week en >$4 mld aan short-liquidaties. Hoogste koers sinds mei.",
   "price": 73025.0,
-  "change_30d": 11.3
+  "change_30d": 11.3,
+  "day": {
+   "high": 79559.2,
+   "low": 72987.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-09-16",
@@ -437,7 +726,12 @@
   "title": "Fed verhoogt rente",
   "text": "Eerste renteverhoging sinds 2023 (+0,25% naar 3,75–4,00%). Werd verwacht: BTC blijft rond $76.000, maar de Fed wijst op meer verhogingen.",
   "price": 75609.0,
-  "change_30d": 8.6
+  "change_30d": 8.6,
+  "day": {
+   "high": 76529.1,
+   "low": 75000.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-09-21",
@@ -445,7 +739,12 @@
   "title": "BTC kort boven $86.000",
   "text": "Hoogste koers sinds januari: dalende olieprijs en rente, bijna $1 mld ETF-instroom op één dag en ~$750 mln short-liquidaties. Het herstel houdt niet stand.",
   "price": 81136.0,
-  "change_30d": 2.2
+  "change_30d": 2.2,
+  "day": {
+   "high": 87383.6,
+   "low": 80820.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-10-29",
@@ -453,7 +752,12 @@
   "title": "Binance gehackt (~$6,3 mld)",
   "text": "Grootste crypto-hack ooit. Volgens de FBI zit Noord-Korea erachter (groep 'TraderTraitor'), via een Binance-medewerker die met een nep-vacature werd misleid. Opnames lagen stil tot 1 november; Binance dekt de verliezen zelf en ~$3 mld werd bevroren.",
   "price": 81275.0,
-  "change_30d": -26.3
+  "change_30d": -26.3,
+  "day": {
+   "high": 81967.0,
+   "low": 77871.2,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-11-20",
@@ -461,7 +765,12 @@
   "title": "AI-aandelen crashen, BTC onder $60.000",
   "text": "Nasdaq −5,3% en Nvidia −14%, recorduitstroom uit IBIT ($541 mln) en Fed-notulen die op verdere renteverhogingen wijzen. Eerste keer onder $60.000 sinds juli.",
   "price": 61894.0,
-  "change_30d": null
+  "change_30d": null,
+  "day": {
+   "high": 62615.0,
+   "low": 57719.9,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-12-02",
@@ -469,7 +778,12 @@
   "title": "Waarschuwing over AI en cryptografie",
   "text": "NSA, CISA en het Witte Huis melden dat Amerikaanse AI-bedrijven zwaktes in cryptografie vonden. Geen directe dreiging, maar overstap naar post-quantum moet versnellen. Begin van de onrust.",
   "price": 59617.0,
-  "change_30d": null
+  "change_30d": null,
+  "day": {
+   "high": 60731.8,
+   "low": 58760.0,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-12-05",
@@ -477,7 +791,12 @@
   "title": "AI vindt zwakte in cryptografie",
   "text": "Anthropic en OpenAI bevestigen dat hun modellen los van elkaar zwaktes vonden in de wiskunde achter cryptografie. Angst over de veiligheid van BTC-handtekeningen, ETF-uitstroom en gedwongen verkopen: weekendcrash tot ~$41.000 intraday, onder de 'realized price'. Bitcoin zelf werd niet gekraakt.",
   "price": 45185.0,
-  "change_30d": null
+  "change_30d": null,
+  "day": {
+   "high": 45900.0,
+   "low": 40769.5,
+   "src": "Bybit .P"
+  }
  },
  {
   "date": "2026-12-08",
@@ -485,6 +804,11 @@
   "title": "Bitcoin werkt aan quantumveilige upgrade",
   "text": "Negen Bitcoin-ontwikkelaars beloven tegen eind januari voorstellen voor quantumbestendige handtekeningen, gesteund door BlackRock, Fidelity, Coinbase en Strategy. Anthropic verbiedt Claude om nieuwe aanvallen op cryptografie te ontwikkelen. Prijs herstelt deels.",
   "price": 47490.0,
-  "change_30d": null
+  "change_30d": null,
+  "day": {
+   "high": 48154.4,
+   "low": 46165.6,
+   "src": "Bybit .P"
+  }
  }
 ]

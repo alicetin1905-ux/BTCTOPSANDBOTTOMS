@@ -1,6 +1,6 @@
 [
  {
-  "run": "2026-12-08T23:48:17+01:00",
+  "run": "2026-12-08T23:59:30+01:00",
   "data_date": "2026-12-08",
   "price": 47490.0,
   "change_7d": -20.2,
@@ -21,6 +21,8 @@
     "price": 43020.0
    }
   ],
+  "unexplained": [],
+  "open_unexplained": 0,
   "new_aths": [],
   "cycle_low": 40769.5,
   "cycle_low_date": "2026-12-05",

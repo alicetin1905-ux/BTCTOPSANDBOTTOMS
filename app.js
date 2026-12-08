@@ -82,6 +82,8 @@ function renderNow() {
 
   renderInsight();
   drawClock();
+  renderIndicators();
+  renderFromTopInfo();
 }
 
 function setChg(v, label) {
@@ -248,6 +250,10 @@ async function syncBybit() {
     const rows = (await r.json()).result.list;
     if (!rows || !rows.length) return;
     const day = (x) => new Date(+x[0]).toISOString().slice(0, 10);
+    const byDay = new Map(rows.map((x) => [day(x), x]));
+    let evUpd = false;
+    for (const e of S.events) { const x = byDay.get(e.date); if (x && (!e.day || e.day.src !== "Bybit .P" || e.date === s.last_date)) { e.day = { high: r1(+x[2]), low: r1(+x[3]), src: "Bybit .P" }; evUpd = true; } }
+    if (evUpd) renderTimeline(S.tlFilter);
     const hi = rows.reduce((a, x) => (+x[2] > +a[2] ? x : a));
     const after = rows.filter((x) => +x[0] > +hi[0]);
     const lo = after.length ? after.reduce((a, x) => (+x[3] < +a[3] ? x : a)) : null;
@@ -409,7 +415,7 @@ function showWk(w) {
 function showWkEvent(e) {
   S.wkPicked = true;
   const col = { pos: "var(--pos)", neg: "var(--neg)" }[e.type] || "var(--neu)";
-  $("#wk-info").innerHTML = `<b style="color:${col}">${e.type === "pos" ? "▲" : e.type === "neg" ? "▼" : "●"} ${esc(e.title)}</b> · ${dt(e.date)} · ${usd(e.price)}` +
+  $("#wk-info").innerHTML = `<b style="color:${col}">${e.type === "pos" ? "▲" : e.type === "neg" ? "▼" : "●"} ${esc(e.title)}</b> · ${dt(e.date)} · ${usd(e.price)}${dayRange(e)}` +
     (e.change_30d != null ? ` · 30d <span class="${cls(e.change_30d)}">${pct(e.change_30d)}</span>` : "") + `<br>${esc(e.text)}`;
 }
 function renderWkStats() {
@@ -423,6 +429,195 @@ function renderWkStats() {
     ["t.o.v. 200W-gem.", pct(rel(w.ma200)), (w.ma200 ? usd(Math.round(w.ma200)) : "–") + " · bodems raakten dit vaak", cls(rel(w.ma200))],
   ];
   $("#wk-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+}
+
+/* ---------------------------------------------------------------- INDICATOREN */
+function sma(a, n) {
+  const out = new Array(a.length).fill(null); let s = 0;
+  for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) out[i] = s / n; }
+  return out;
+}
+function calcInd() {
+  const d = S.prices.map((x) => x[0]), p = S.prices.map((x) => x[1]);
+  const s111 = sma(p, 111), s200 = sma(p, 200), s350 = sma(p, 350), s1400 = sma(p, 1400);
+  const pi = s111.map((v, i) => (v && s350[i] ? v / (2 * s350[i]) : null));
+  const crosses = [];
+  for (let i = 1; i < pi.length; i++)
+    if (pi[i - 1] != null && pi[i - 1] < 1 && pi[i] >= 1 && (!crosses.length || d[i] - d[crosses[crosses.length - 1]] > 60)) crosses.push(i);
+  S.ind = { d, p, s111, s200, s350, s1400, pi, crosses };
+}
+const isoOfDay = (d) => new Date(d * DAY).toISOString().slice(0, 10);
+const monYr = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("nl-BE", { month: "short", year: "numeric", timeZone: "UTC" }).replace(".", "");
+function idxOf(iso) { // index in S.prices op (of vlak vóór) die datum
+  const t = Math.round(ms(iso) / DAY), d = S.ind.d;
+  let lo = 0, hi = d.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (d[m] <= t) lo = m; else hi = m - 1; }
+  return lo;
+}
+const n2 = (v) => (v == null || !isFinite(v) ? "–" : nf2.format(v));
+function span(vals, f) {
+  vals = vals.filter((v) => v != null && isFinite(v));
+  if (!vals.length) return "–";
+  const a = Math.min(...vals), b = Math.max(...vals);
+  return f(a) === f(b) ? f(a) : f(a) + "–" + f(b);
+}
+function indContext() {
+  const I = S.ind, s = S.summary;
+  // 2011 niet meetellen: toen was er nog te weinig historiek voor betrouwbare gemiddelden
+  const bots = s.cycle_bottoms.filter((b) => b.confirmed && b.date >= "2012").map((b) => idxOf(b.date));
+  const tops = s.aths.filter((a) => a.kind === "cycle" && a.date >= "2012").map((a) => idxOf(a.date));
+  const lastH = ms(s.now.last_halving) / DAY;
+  return {
+    botMayer: bots.map((i) => I.p[i] / I.s200[i]), topMayer: tops.map((i) => I.p[i] / I.s200[i]),
+    botW: bots.map((i) => (I.s1400[i] ? I.p[i] / I.s1400[i] : null)),
+    crossIso: I.crosses.map((i) => isoOfDay(I.d[i])),
+    crossThisCycle: I.crosses.some((i) => I.d[i] >= lastH - 500),
+  };
+}
+function renderIndicators() {
+  if (!S.ind) calcInd();
+  const I = S.ind, s = S.summary, L = I.p.length - 1, price = s.now.price, X = indContext();
+  const mayer = price / I.s200[L], w200 = I.s1400[L], rw = price / w200, pi = I.pi[L];
+  const mz = mayer < 0.8 ? ["bodemzone (< 0,8)", "up"] : mayer < 1 ? ["onder 200-daags gem.", "mid"] : mayer <= 2.4 ? ["neutraal", ""] : ["oververhit (> 2,4)", "down"];
+  const wz = rw < 1 ? ["onder het 200W-gem.: zeldzaam", "up"] : rw < 1.25 ? ["dicht bij het 200W-gem.", "mid"] : ["", ""];
+  const pz = pi >= 1 ? ["TOP-SIGNAAL", "down"] : pi >= 0.9 ? ["nadert het signaal", "mid"] : ["geen signaal", ""];
+  const lastX = X.crossIso[X.crossIso.length - 1];
+  const items = [
+    ["Mayer-multiple", n2(mayer), `${mz[0]} · bodems ${span(X.botMayer, n2)} · toppen ${span(X.topMayer, n2)}`, mz[1]],
+    ["Prijs ÷ 200W-gem.", n2(rw) + "×", `200W-gem. ${usdK(w200)}${wz[0] ? " · " + wz[0] : ""} · bodems ${span(X.botW, n2)}×`, wz[1]],
+    ["Pi Cycle Top", n2(pi), `${pz[0]} · 1,00 = signaal`, pz[1]],
+    ["Pi Cycle-signalen", lastX ? monYr(lastX) : "–", X.crossIso.map(monYr).join(" · ") + (X.crossThisCycle ? "" : " · deze cyclus: geen"), ""],
+  ];
+  $("#ind").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+}
+
+const IND_INFO = {
+  mayer: "Mayer-multiple = prijs ÷ 200-daags gemiddelde. Onder 0,8 (groene zone) viel historisch samen met bodemzones, boven 2,4 (rode zone) met oververhitting.",
+  w200: "Prijs ÷ 200-weeks (1400-daags) gemiddelde. Onder 1× kwam zelden voor en markeerde meestal de laatste fase van een bear-markt.",
+  pi: "Pi Cycle Top = 111-daags gem. ÷ (2 × 350-daags gem.). Kruist hij 1,00 (◆), dan viel dat historisch vlak bij een cyclustop.",
+};
+function buildIndChart(kind) {
+  if (!S.ind) calcInd();
+  S.indKind = kind = kind || S.indKind || "mayer";
+  const I = S.ind, s = S.summary, X = indContext();
+  const C = { muted: css("--muted"), line: css("--line"), pos: css("--pos"), neg: css("--neg"), ath: css("--ath"), atl: css("--atl"), accent: css("--accent"), card: css("--card") };
+  const val = (i) => kind === "mayer" ? (I.s200[i] ? I.p[i] / I.s200[i] : null) : kind === "w200" ? (I.s1400[i] ? I.p[i] / I.s1400[i] : null) : I.pi[i];
+  const L = I.p.length - 1, data = [];
+  for (let i = 0; i <= L; i++) { const v = val(i); if (v != null && (i % 2 === 0 || i === L)) data.push({ x: I.d[i] * DAY, y: v }); }
+  if (kind !== "pi") data[data.length - 1].y = kind === "mayer" ? s.now.price / I.s200[L] : s.now.price / I.s1400[L]; // live
+  const mark = (isoList, color, rot) => isoList.map((iso) => { const i = idxOf(iso); return { x: I.d[i] * DAY, y: val(i), color, rot }; }).filter((p) => p.y != null);
+  const pts = kind === "pi" ? mark(X.crossIso, "#f59e0b", 0)
+    : [...mark(s.aths.filter((a) => a.kind === "cycle").map((a) => a.date), C.ath, 0), ...mark(s.cycle_bottoms.map((b) => b.date), C.atl, 180)];
+  const ann = {};
+  if (kind === "mayer") {
+    ann.lo = { type: "box", yMin: 0.01, yMax: 0.8, backgroundColor: "rgba(34,197,94,.12)", borderWidth: 0 };
+    ann.hi = { type: "box", yMin: 2.4, yMax: 100, backgroundColor: "rgba(239,68,68,.12)", borderWidth: 0 };
+  }
+  ann.one = { type: "line", yMin: 1, yMax: 1, borderColor: kind === "pi" ? C.neg : C.muted, borderWidth: 1, borderDash: [4, 3],
+    label: { display: true, content: kind === "pi" ? "1,00 = top-signaal" : kind === "w200" ? "= 200W-gem." : "= 200D-gem.", position: "start", backgroundColor: "transparent", color: kind === "pi" ? C.neg : C.muted, font: { size: 10 }, yAdjust: -8, padding: 0 } };
+  const last = data[data.length - 1];
+  ann.now = { type: "point", xValue: last.x, yValue: last.y, radius: 5, backgroundColor: C.accent, borderColor: C.card, borderWidth: 2 };
+  const ticks = { mayer: [0.3, 0.5, 0.8, 1, 1.5, 2.4, 4, 8], w200: [0.5, 0.8, 1, 2, 4, 8, 16, 32] }[kind];
+  S.charts.ind?.destroy();
+  S.charts.ind = new Chart($("#indchart"), {
+    data: { datasets: [
+      { type: "line", label: { mayer: "Mayer", w200: "÷ 200W", pi: "Pi" }[kind], data, parsing: false, borderColor: C.accent, borderWidth: 1.3, pointRadius: 0, tension: 0 },
+      { type: "scatter", label: "markers", data: pts, parsing: false, pointStyle: "triangle", rotation: pts.map((p) => p.rot), pointRadius: 5,
+        backgroundColor: pts.map((p) => p.color), borderColor: C.card, borderWidth: 1 },
+    ] },
+    options: {
+      animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"],
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      layout: { padding: { top: 4, right: 2 } },
+      scales: {
+        x: { type: "linear", min: Date.UTC(2011, 6, 1), max: last.x + 60 * DAY, afterBuildTicks: yearTicks, ticks: { callback: xTickLabel, color: C.muted, maxRotation: 0, font: { size: 10 } }, grid: { color: C.line } },
+        y: kind === "pi" ? { type: "linear", min: 0.2, max: 1.3, position: "right", ticks: { color: C.muted, font: { size: 10 }, callback: (v) => n2(v) }, grid: { color: C.line } }
+          : { type: "logarithmic", min: kind === "mayer" ? 0.3 : 0.4, max: kind === "mayer" ? 8 : 40, position: "right", afterBuildTicks: (a) => { a.ticks = ticks.filter((v) => v >= a.min && v <= a.max).map((value) => ({ value })); },
+            ticks: { color: C.muted, font: { size: 10 }, callback: (v) => String(v).replace(".", ",") + (kind === "w200" ? "×" : "") }, grid: { color: C.line } },
+      },
+      plugins: { legend: { display: false }, annotation: { annotations: ann },
+        tooltip: { displayColors: false, filter: (it) => it.datasetIndex === 0,
+          callbacks: { title: (it) => dt(new Date(it[0].parsed.x).toISOString().slice(0, 10)), label: (it) => n2(it.parsed.y) + (kind === "w200" ? "×" : "") } } },
+    },
+  });
+  $("#ind-note").textContent = IND_INFO[kind] + (kind === "pi" ? ` Signalen: ${X.crossIso.map(monYr).join(", ")}.${X.crossThisCycle ? "" : " Bij de top van deze cyclus kwam er géén signaal."}`
+    : " ▲ = cyclustop, ▼ = cyclusbodem.");
+  document.querySelectorAll("#ind-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.i === kind));
+}
+
+/* ---------------------------------------------------------------- DALING VANAF DE TOP */
+function fromTopLines() {
+  if (!S.ind) calcInd();
+  const I = S.ind, s = S.summary, N = I.p.length;
+  const tops = s.aths.filter((a) => a.kind === "cycle");
+  const pal = ["#94a3b8", "#7aa2c7", "#2bb3a3", "#a78bfa"];
+  return tops.map((t, ti) => {
+    const i0 = idxOf(t.date); let best = i0;
+    for (let i = Math.max(0, i0 - 60); i <= Math.min(N - 1, i0 + 60); i++) if (I.p[i] > I.p[best]) best = i; // top op daggemiddelde
+    const base = I.p[best], d0 = I.d[best], data = [];
+    let bi = best, regained = null;
+    for (let i = best; i < N; i++) {
+      const k = I.d[i] - d0; if (k > 1300) break;
+      if (k > 30 && I.p[i] >= base) { data.push({ x: k, y: 0 }); regained = k; break; }
+      if (I.p[i] < I.p[bi]) bi = i;
+      if (k % 2 === 0 || i === N - 1) data.push({ x: k, y: (I.p[i] / base - 1) * 100 });
+    }
+    const cur = ti === tops.length - 1;
+    return { year: isoOfDay(d0).slice(0, 4), base, d0, bi, kb: I.d[bi] - d0, ddb: (I.p[bi] / base - 1) * 100, data, regained, cur,
+      color: cur ? css("--accent") : pal[(ti + pal.length - (tops.length - 1)) % pal.length] };
+  });
+}
+function buildFromTop() {
+  const lines = (S.ft = fromTopLines());
+  const C = { muted: css("--muted"), line: css("--line"), text: css("--text"), card: css("--card") };
+  const datasets = lines.map((l) => ({ type: "line", label: "Top " + l.year, data: l.data, parsing: false, borderColor: l.color,
+    borderWidth: l.cur ? 2.6 : 1.4, pointRadius: 0, tension: 0, order: l.cur ? 0 : 1 }));
+  const bots = lines.filter((l) => !l.cur || l.kb > 0).map((l) => ({ x: l.kb, y: l.ddb, l }));
+  datasets.push({ type: "scatter", label: "bodems", data: bots, parsing: false, pointStyle: "triangle", rotation: 180, pointRadius: 6,
+    backgroundColor: bots.map((b) => (b.l.cur ? C.card : b.l.color)), borderColor: bots.map((b) => b.l.color), borderWidth: 2 });
+  const cur = lines[lines.length - 1], last = cur.data[cur.data.length - 1];
+  const ann = {
+    zero: { type: "line", yMin: 0, yMax: 0, borderColor: C.muted, borderWidth: 1 },
+    now: { type: "point", xValue: last.x, yValue: last.y, radius: 6, backgroundColor: cur.color, borderColor: C.card, borderWidth: 2 },
+    nowl: { type: "label", xValue: last.x, yValue: last.y, xAdjust: 26, content: "nu", color: cur.color, font: { size: 11, weight: "bold" } },
+  };
+  S.charts.ft?.destroy();
+  S.charts.ft = new Chart($("#fromtop"), {
+    data: { datasets },
+    options: {
+      animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"],
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", min: 0, max: 1250, afterBuildTicks: (a) => { a.ticks = [0, 250, 500, 750, 1000, 1250].map((value) => ({ value })); },
+          ticks: { color: C.muted, font: { size: 10 }, callback: (v) => (v ? "+" + v + " d" : "top") }, grid: { color: C.line } },
+        y: { type: "linear", min: -100, max: 10, afterBuildTicks: (a) => { a.ticks = [0, -20, -40, -60, -80, -100].map((value) => ({ value })); },
+          ticks: { color: C.muted, font: { size: 10 }, callback: (v) => (v < 0 ? "−" + Math.abs(v) : v) + "%" }, grid: { color: C.line } },
+      },
+      plugins: {
+        legend: { position: "bottom", labels: { filter: (it) => it.datasetIndex < lines.length, color: C.text, boxWidth: 12, boxHeight: 3, font: { size: 11 } } },
+        annotation: { annotations: ann },
+        tooltip: { displayColors: false, callbacks: {
+          title: (it) => `Dag ${it[0].parsed.x} na de top`,
+          label: (it) => it.datasetIndex < lines.length ? `${it.dataset.label}: ${pct(it.parsed.y)}` : `Bodem ${it.raw.l.year}: ${pct(it.parsed.y)}` } },
+      },
+    },
+  });
+  renderFromTopInfo();
+}
+function renderFromTopInfo() {
+  if (!S.ft || !S.ind) return;
+  const s = S.summary, I = S.ind, lines = S.ft, cur = lines[lines.length - 1], prev = lines.slice(0, -1);
+  const k = Math.round(ms(s.last_date) / DAY) - cur.d0, dd = (s.now.price / cur.base - 1) * 100;
+  const same = prev.map((l) => {
+    if (l.regained != null && k >= l.regained) return `${l.year} <b>top heroverd</b>`;
+    const i = idxOf(isoOfDay(l.d0 + k));
+    return `${l.year} <b>${pct((I.p[i] / l.base - 1) * 100)}</b>`;
+  });
+  const deeper = prev.filter((l) => l.ddb < dd).length;
+  $("#ft-info").innerHTML = `<p><b>Nu: dag ${nf0.format(k)}</b> na de top (${dt(isoOfDay(cur.d0))}, daggemiddelde ${usdK(cur.base)}): <b class="down">${pct(dd)}</b>.</p>
+    <p>Op dag ${nf0.format(k)} stonden vorige cycli op: ${same.join(" · ")}.</p>
+    <p>Hun bodem: ${prev.map((l) => `${l.year} dag ${l.kb} (<span class="down">${pct(l.ddb)}</span>)`).join(" · ")}. ${deeper} van de ${prev.length} vorige cycli zakten dieper dan nu.
+    Laagste daggemiddelde deze cyclus tot nu: <b>${usdK(I.p[cur.bi])}</b> op dag ${cur.kb} (${pct(cur.ddb)}, voorlopig).</p>`;
 }
 
 /* ---------------------------------------------------------------- GRAFIEK */
@@ -445,7 +640,7 @@ function yearTicks(axis) {
 }
 const xTickLabel = (v) => { const d = new Date(v); return d.getUTCMonth() === 0 ? String(d.getUTCFullYear()) : d.toLocaleDateString("nl-BE", { month: "short", timeZone: "UTC" }); };
 
-const layerOn = { ath: true, atl: true, halving: true, win: true, ev: true };
+const layerOn = { ath: true, atl: true, halving: true, win: true, ev: true, w200: true, pi: false };
 
 function buildMain() {
   const s = S.summary;
@@ -490,6 +685,11 @@ function buildMain() {
     ds("±500 dagen", winPts, { pointStyle: "rect", pointRadius: 4, backgroundColor: winPts.map((p) => p.meta.k === "before" ? "#38a0ff" : C.price), borderColor: C.card, borderWidth: 1, _layer: "win" }),
     ds("Nieuws", evs, { pointStyle: "circle", pointRadius: 3.5, backgroundColor: evColor, borderColor: C.card, borderWidth: 1, _layer: "ev" }),
   ];
+  if (!S.ind) calcInd();
+  const I = S.ind, maLine = (arr, f = 1) => { const out = []; for (let i = 0; i < arr.length; i += 2) if (arr[i] != null) out.push({ x: I.d[i] * DAY, y: arr[i] * f }); return out; };
+  const maDs = (label, data, color, layer) => ({ label, data, type: "line", parsing: false, borderColor: color, borderWidth: 1.2, pointRadius: 0, pointHitRadius: 0, tension: 0, order: 9, _layer: layer });
+  datasets.push(maDs("200W-gem.", maLine(I.s1400), css("--ma200"), "w200"), maDs("111-daags gem.", maLine(I.s111), "#38a0ff", "pi"), maDs("2× 350-daags gem.", maLine(I.s350, 2), "#f59e0b", "pi"),
+    ds("Pi Cycle-kruising", I.crosses.map((i) => P(isoOfDay(I.d[i]), I.s111[i], { t: "pi", iso: isoOfDay(I.d[i]) })), { pointStyle: "rectRot", pointRadius: 6, backgroundColor: "#f59e0b", borderColor: C.card, borderWidth: 1.5, _layer: "pi" }));
   datasets.forEach((d) => { if (d._layer) d.hidden = !layerOn[d._layer]; });
 
   const xMin = ms(s.first_date) - 60 * DAY;
@@ -518,7 +718,7 @@ function buildMain() {
           pan: { enabled: true, mode: "x" }, zoom: { pinch: { enabled: true }, wheel: { enabled: true, modifierKey: "ctrl" }, mode: "x", onZoomComplete: fitY }, },
       },
       onClick: (e, els, chart) => {
-        const hit = chart.getElementsAtEventForMode(e, "nearest", { intersect: true }, true).filter((h) => h.datasetIndex > 0);
+        const hit = chart.getElementsAtEventForMode(e, "nearest", { intersect: true }, true).filter((h) => h.datasetIndex > 0 && chart.data.datasets[h.datasetIndex].data[h.index].meta);
         if (hit.length) return showInfo(chart.data.datasets[hit[0].datasetIndex].data[hit[0].index].meta);
         const near = chart.getElementsAtEventForMode(e, "nearest", { intersect: false, axis: "x" }, true).find((h) => h.datasetIndex === 0);
         if (near) { const p = chart.data.datasets[0].data[near.index]; showInfo({ t: "price", x: p.x, y: p.y }); }
@@ -571,7 +771,10 @@ function showInfo(m) {
   } else if (m.t === "ev") {
     const e = m.e, col = { pos: css("--pos"), neg: css("--neg") }[e.type] || css("--neu");
     el.innerHTML = box(esc(e.title), dt(e.date),
-      `${esc(e.text)}<br>Prijs: <b>${usd(e.price)}</b>${e.change_30d != null ? ` · 30 dagen later: <b class="${cls(e.change_30d)}">${pct(e.change_30d)}</b>` : ""}`, col);
+      `${esc(e.text)}<br>Prijs: <b>${usd(e.price)}</b> (daggem.)${dayRange(e)}${e.change_30d != null ? ` · 30 dagen later: <b class="${cls(e.change_30d)}">${pct(e.change_30d)}</b>` : ""}`, col);
+  } else if (m.t === "pi") {
+    const top = S.summary.aths.filter((a) => a.kind === "cycle").map((a) => ({ a, d: daysBetween(m.iso, a.date) })).sort((x, y) => Math.abs(x.d) - Math.abs(y.d))[0];
+    el.innerHTML = box("Pi Cycle Top-signaal", dt(m.iso), `Het 111-daags gemiddelde kruist boven 2× het 350-daags gemiddelde.${top ? `<br>Dichtstbijzijnde cyclustop: <b>${dt(top.a.date)}</b> (${top.d >= 0 ? top.d + " dagen later" : -top.d + " dagen eerder"}).` : ""}`, "#f59e0b");
   } else if (m.t === "price") {
     el.innerHTML = box("Prijs", dt(new Date(m.x).toISOString().slice(0, 10)), `<b>${usd(m.y)}</b> (gemiddelde dagprijs)`, css("--price"));
   }
@@ -634,9 +837,16 @@ function renderHalvingCards() {
 }
 
 /* ---------------------------------------------------------------- TIJDLIJN */
-function renderTimeline(filter = "all") {
+const dayRange = (e) => e.day ? ` · dag laag <b>${usd(e.day.low)}</b> / hoog <b>${usd(e.day.high)}</b> <span class="muted">(${e.day.src})</span>` : "";
+function renderTimeline(filter = S.tlFilter || "all") {
+  S.tlFilter = filter;
   const s = S.summary, items = [];
-  for (const e of S.events) items.push({ date: e.date, kind: e.type, title: e.title, text: e.text, price: e.price, ch: e.change_30d });
+  for (const e of S.events) items.push({ date: e.date, kind: e.type, title: e.title, text: e.text, price: e.price, ch: e.change_30d, day: e.day });
+  const rule = s.unexplained_rule || { days: 10 };
+  for (const m of s.unexplained_moves || []) items.push({ date: m.date, kind: "unk", c: "--top", title: "⚠️ Grote beweging, oorzaak nog niet in de tijdlijn",
+    text: `${pct(m.change_7d)} in 7 dagen. Er staat nog geen gebeurtenis binnen ±${rule.days} dagen; die wordt bij een volgende update aangevuld.`, price: m.price });
+  const nU = (s.unexplained_moves || []).length;
+  $("#unk-chip").textContent = `⚠️ Onverklaard (${nU})`;
   for (const h of s.halvings) items.push({ date: h.date, kind: "key", c: "--halving", title: `⛏ Halving ${h.n}${h.estimated ? " (geschat)" : ""}`,
     text: `Blok ${nf0.format(h.block)}: beloning naar ${String(h.reward_after).replace(".", ",")} BTC. H−500 ${usdK(h.points.before.price)} → H ${usdK(h.points.halving.price)} → H+500 ${h.points.after.price ? usdK(h.points.after.price) : "…"}`,
     price: h.points.halving.price });
@@ -650,19 +860,23 @@ function renderTimeline(filter = "all") {
     const y = i.date.slice(0, 4);
     if (y !== year) { html += `<li class="year">${y}</li>`; year = y; }
     const c = i.c || ({ pos: "--pos", neg: "--neg" }[i.kind] || "--neu");
-    html += `<li class="${i.kind === "key" ? "key" : ""}" style="--c:var(${c})"><div class="when">${dt(i.date)}${i.price ? ` · ${usd(i.price)}` : ""}${i.ch != null ? ` · 30d: <span class="${cls(i.ch)}">${pct(i.ch)}</span>` : ""}</div>
-      <div class="ttl">${i.kind === "pos" ? "▲ " : i.kind === "neg" ? "▼ " : ""}${esc(i.title)}</div><div class="txt">${esc(i.text)}</div></li>`;
+    html += `<li class="${i.kind === "key" || i.kind === "unk" ? i.kind : ""}" style="--c:var(${c})"><div class="when">${dt(i.date)}${i.price ? ` · ${usd(i.price)}` : ""}${i.ch != null ? ` · 30d: <span class="${cls(i.ch)}">${pct(i.ch)}</span>` : ""}</div>
+      <div class="ttl">${i.kind === "pos" ? "▲ " : i.kind === "neg" ? "▼ " : ""}${esc(i.title)}</div>${i.day ? `<div class="rng">Dag: laag ${usd(i.day.low)} · hoog ${usd(i.day.high)} (${esc(i.day.src)})</div>` : ""}<div class="txt">${esc(i.text)}</div></li>`;
   }
-  $("#timeline").innerHTML = html;
+  $("#timeline").innerHTML = html || `<li class="muted">Geen grote bewegingen zonder verklaring. 👍</li>`;
 }
 
 /* ---------------------------------------------------------------- LOG */
 function renderLog() {
+  const open = S.summary.unexplained_moves || [];
+  $("#unk-box").innerHTML = open.length ? `⚠️ <b>${open.length}</b> grote ${open.length === 1 ? "beweging" : "bewegingen"} zonder verklaring in de tijdlijn: ` +
+    open.map((m) => `${dt(m.date)} <b class="${cls(m.change_7d)}">${pct(m.change_7d)}</b>`).join(", ") : "";
   if (!S.log.length) { $("#log").innerHTML = `<li class="muted">Nog geen updates gelogd.</li>`; return; }
   $("#log").innerHTML = [...S.log].reverse().map((l) => {
     const r = new Date(l.run);
     let alerts = "";
-    for (const m of l.big_moves || []) alerts += `<div class="alert">⚡ Grote beweging ${dt(m.date)}: <b class="${cls(m.change_7d)}">${pct(m.change_7d)}</b> in 7 dagen (${usd(m.price)})</div>`;
+    const unk = new Set((l.unexplained || []).map((m) => m.date));
+    for (const m of l.big_moves || []) alerts += `<div class="alert">⚡ Grote beweging ${dt(m.date)}: <b class="${cls(m.change_7d)}">${pct(m.change_7d)}</b> in 7 dagen (${usd(m.price)})${unk.has(m.date) ? " · ⚠️ oorzaak nog niet in de tijdlijn" : ""}</div>`;
     for (const a of l.new_aths || []) alerts += `<div class="alert">🏔 Nieuwe ATH ${dt(a.date)}: <b>${usd(a.price)}</b></div>`;
     return `<li><div class="h"><span>${r.toLocaleDateString("nl-BE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span><span>${usd(l.price)}</span></div>
       <div class="m">7d <span class="${cls(l.change_7d)}">${pct1(l.change_7d)}</span>${l.change_since_prev != null ? ` · sinds vorige update <span class="${cls(l.change_since_prev)}">${pct1(l.change_since_prev)}</span>` : ""}
@@ -703,13 +917,14 @@ function wire() {
     const l = b.dataset.l; wkLayers[l] = !wkLayers[l]; b.classList.toggle("on", wkLayers[l]);
     buildWeekly();
   });
+  $("#ind-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) buildIndChart(b.dataset.i); });
   $("#ev-filter").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     document.querySelectorAll("#ev-filter button").forEach((x) => x.classList.toggle("on", x === b));
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); if (S.charts.main) buildMain(); if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); buildIndChart(); buildFromTop(); if (S.charts.main) buildMain(); if (S.charts.overlay) buildOverlay();
   });
 }
 
@@ -718,7 +933,7 @@ function wire() {
   try { await load(); }
   catch (e) { $("#updated").textContent = "kon data niet laden"; $("#tab-nu").insertAdjacentHTML("afterbegin", `<div class="card">Kon de data niet laden (${esc(e.message)}). Draai eerst <code>python3 update.py</code>.</div>`); return; }
   if (window.Chart && window.ChartZoom) Chart.register(window.ChartZoom);
-  renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
+  renderNow(); buildWeekly(); buildIndChart(); buildFromTop(); renderHalvingCards(); renderTimeline(); renderLog();
   let t = "nu"; try { t = localStorage.getItem("btc-tab") || "nu"; } catch (e) {}
   showTab(t);
   startLive();

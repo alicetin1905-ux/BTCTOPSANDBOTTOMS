@@ -71,10 +71,27 @@
 
     <div class="grid" id="stats"></div>
 
+    <div class="card chart-card">
+      <h2>Cyclus-indicatoren</h2>
+      <div class="wk-stats" id="ind"></div>
+      <div class="chips small" id="ind-tabs" style="margin-top:10px">
+        <button data-i="mayer" class="on">Mayer-multiple</button><button data-i="w200">Prijs ÷ 200W-gem.</button><button data-i="pi">Pi Cycle Top</button>
+      </div>
+      <div class="chart-box ind"><canvas id="indchart"></canvas></div>
+      <p class="note" id="ind-note"></p>
+    </div>
+
     <div class="card">
       <h2>Vergelijking met vorige cycli</h2>
       <div class="table-wrap"><table class="cmp" id="cmp"></table></div>
       <p class="note">Dagen geteld vanaf de halving. Prijzen = gemiddelde dagprijs, behalve de top en bodem van de huidige cyclus: dat zijn de echte intraday-waarden op Bybit BTCUSDT.P.</p>
+    </div>
+
+    <div class="card chart-card">
+      <h2>Daling vanaf de top · alle cycli</h2>
+      <p class="note top">Elke lijn start op de top van een cyclus (dag 0 = 0%) en stopt wanneer die top terug bereikt werd. ▼ = bodem van die cyclus. Op basis van daggemiddelden.</p>
+      <div class="chart-box"><canvas id="fromtop"></canvas></div>
+      <div class="ft-info" id="ft-info"></div>
     </div>
 
     <div class="card" id="insight"></div>
@@ -98,6 +115,8 @@
         <button data-l="halving" class="on">Halvings</button>
         <button data-l="win" class="on">±500 d</button>
         <button data-l="ev" class="on">Nieuws</button>
+        <button data-l="w200" class="on">200W-gem.</button>
+        <button data-l="pi">Pi Cycle</button>
       </div>
       <p class="note">Knijp om te zoomen, sleep om te schuiven. Tik op een stip voor uitleg.</p>
     </div>
@@ -107,6 +126,7 @@
       <div><i class="dot small" style="background:var(--ath)"></i>Tussentijdse ATH (daarna ≥ 25% gedaald)</div>
       <div><i class="dot" style="background:var(--atl)"></i>Cyclusbodem (ATL van de cyclus)</div>
       <div><i class="bar" style="background:var(--halving)"></i>Halving · <i class="box pre"></i>500 d vóór · <i class="box post"></i>500 d na</div>
+      <div><i class="bar" style="background:var(--ma200)"></i>200-weeks gemiddelde · <i class="bar" style="background:#38a0ff"></i>111-daags · <i class="bar" style="background:#f59e0b"></i>2× 350-daags (Pi Cycle, ◆ = kruising)</div>
       <div><i class="dot" style="background:var(--pos)"></i>Positief nieuws · <i class="dot" style="background:var(--neg)"></i>Negatief · <i class="dot" style="background:var(--neu)"></i>Neutraal</div>
     </div>
   </section>
@@ -128,6 +148,7 @@
       <button data-f="pos">▲ Stijging</button>
       <button data-f="neg">▼ Daling</button>
       <button data-f="key">ATH / bodem / halving</button>
+      <button data-f="unk" id="unk-chip">⚠️ Onverklaard</button>
     </div>
     <ol class="timeline" id="timeline"></ol>
   </section>
@@ -137,6 +158,7 @@
     <div class="card">
       <h2>Wekelijks logboek</h2>
       <p class="note top">Elke week wordt automatisch een update gedraaid en hier bewaard.</p>
+      <div class="alert-box" id="unk-box"></div>
       <ol class="log" id="log"></ol>
     </div>
   </section>
