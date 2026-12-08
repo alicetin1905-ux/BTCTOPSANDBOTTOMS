@@ -159,16 +159,40 @@ function drawClock() {
   $("#clock-cap").textContent = `Halving 4 (${dt(n.last_halving)}) → halving 5 (~${dt(n.next_halving_est)})`;
 }
 
-async function livePrice() {
+// Live prijs: Bybit (BTC/USDT spot), met CoinGecko als reserve. Ververst elke 15 s zolang de app open staat.
+async function fetchLive() {
   try {
+    const r = await fetch("https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT", { cache: "no-store" });
+    const t = (await r.json()).result.list[0];
+    return { src: "Bybit", p: +t.lastPrice, ch: +t.price24hPcnt * 100, hi: +t.highPrice24h, lo: +t.lowPrice24h, vol: +t.volume24h };
+  } catch (e) {
     const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true", { cache: "no-store" });
-    const j = await r.json();
-    const p = j.bitcoin.usd, c = j.bitcoin.usd_24h_change;
-    $("#price").textContent = usd(p);
-    $("#live-badge").textContent = "live"; $("#live-badge").classList.add("live");
-    if (c != null) setChg(c, "24u");
-    if (S.weeks) { const w = S.weeks[S.weeks.length - 1]; w.c = p; w.h = Math.max(w.h, p); w.l = Math.min(w.l, p); addMAs(S.weeks); buildWeekly(); }
-  } catch (e) { /* offline: dataprijs blijft staan */ }
+    const j = (await r.json()).bitcoin;
+    return { src: "CoinGecko", p: j.usd, ch: j.usd_24h_change };
+  }
+}
+let lastChartRefresh = 0;
+async function livePrice() {
+  let L;
+  try { L = await fetchLive(); } catch (e) { return; } // offline: dataprijs blijft staan
+  if (!L || !isFinite(L.p)) return;
+  $("#price").textContent = usd(L.p);
+  $("#live-badge").textContent = "live · " + L.src; $("#live-badge").classList.add("live");
+  if (isFinite(L.ch)) setChg(L.ch, "24u");
+  $("#live-sub").innerHTML = L.hi
+    ? `BTC/USDT · 24u hoog <b>${usd(L.hi)}</b> · laag <b>${usd(L.lo)}</b> · vol. ${nf0.format(L.vol)} BTC`
+    : `BTC/USD via ${L.src}`;
+  if (S.weeks) {
+    const w = S.weeks[S.weeks.length - 1];
+    w.c = L.p; w.h = Math.max(w.h, L.p); w.l = Math.min(w.l, L.p);
+    if (Date.now() - lastChartRefresh > 120000) { lastChartRefresh = Date.now(); addMAs(S.weeks); buildWeekly(); }
+    else renderWkStats();
+  }
+}
+function startLive() {
+  livePrice();
+  setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
 }
 
 /* ---------------------------------------------------------------- WEEKGRAFIEK */
@@ -624,6 +648,6 @@ function wire() {
   renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
   let t = "nu"; try { t = localStorage.getItem("btc-tab") || "nu"; } catch (e) {}
   showTab(t);
-  livePrice();
+  startLive();
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

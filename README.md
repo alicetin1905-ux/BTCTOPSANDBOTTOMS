@@ -25,7 +25,7 @@ Mobiele webapp (installeerbaar op je gsm) die toont waar we staan in de 4-jarige
 
 - Prijzen: blockchain.info (gemiddelde dagprijs over grote beurzen, sinds 18 aug 2010)
 - Blokhoogte en bloktijd: mempool.space
-- Live prijs in de app: CoinGecko
+- Live prijs in de app: Bybit (BTC/USDT spot, elke 15 s), met CoinGecko als reserve
 
 Dit zijn dagprijzen, dus de ATH's liggen iets lager dan de intraday-pieken (bv. $124.777 i.p.v. ~$126.000 op 6–7 okt 2025).
 
