@@ -56,7 +56,7 @@ function renderNow() {
   const s = S.summary, n = s.now;
   const gen = new Date(s.generated);
   $("#updated").innerHTML = `data t/m ${dt(s.last_date)}<br>update ${gen.toLocaleDateString("nl-BE")} ${gen.toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })}`;
-  $("#price").textContent = usd(n.price);
+  setPrice(S.wsAt && Date.now() - S.wsAt < 15000 ? S.wsPrice : n.price);
   setChg(n.change_7d, "7d");
   $("#phase").innerHTML = `<i style="background:var(${PHASE_COLOR[n.phase] || "--neu"})"></i>${esc(n.phase_text)}`;
 
@@ -188,7 +188,6 @@ async function livePrice() {
   try { L = await fetchLive(); } catch (e) { return; } // offline: dataprijs blijft staan
   if (!L || !isFinite(L.p)) return;
   S.summary.now.price = L.p; updateNowDerived(); renderNow();
-  $("#price").textContent = usd(L.p);
   $("#live-badge").textContent = "live · " + L.src; $("#live-badge").classList.add("live");
   if (isFinite(L.ch)) setChg(L.ch, "24u");
   $("#live-sub").innerHTML = L.hi
@@ -272,9 +271,65 @@ async function syncBybit() {
 function startLive() {
   syncBybit();
   syncDeriv();
+  startWS();
   livePrice();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
+}
+
+/* ---------------------------------------------------------------- FLIPKLOK (live prijs) */
+const nfPrice = new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function setPrice(p) {
+  if (p == null || !isFinite(p)) return;
+  const el = $("#price"), str = nfPrice.format(p), mask = (x) => x.replace(/\d/g, "0");
+  if (!el._cells || mask(el._str) !== mask(str)) { // (opnieuw) opbouwen als het aantal cijfers verandert
+    const decAt = str.indexOf(",");
+    el.innerHTML = `<span class="cur">$</span>` + [...str].map((ch, i) => /\d/.test(ch)
+      ? `<span class="fd${decAt >= 0 && i > decAt ? " dec" : ""}"><span class="t"><b>${ch}</b></span><span class="b"><b>${ch}</b></span><span class="ft"><b>${ch}</b></span><span class="fb"><b>${ch}</b></span></span>`
+      : `<span class="sep">${ch}</span>`).join("");
+    el._cells = [...el.children].slice(1); el._str = str; el._p = p;
+    el.setAttribute("aria-label", "Bitcoin $" + str);
+    return;
+  }
+  if (str === el._str) return;
+  el.classList.toggle("up", p > el._p); el.classList.toggle("down", p < el._p);
+  [...str].forEach((ch, i) => {
+    const old = el._str[i];
+    if (ch === old || !/\d/.test(ch)) return;
+    const c = el._cells[i], [t, b, ft, fb] = c.children;
+    t.firstChild.textContent = ch; b.firstChild.textContent = old; ft.firstChild.textContent = old; fb.firstChild.textContent = ch;
+    c.classList.remove("go"); void c.offsetWidth; c.classList.add("go");
+    clearTimeout(c._t); c._t = setTimeout(() => { b.firstChild.textContent = ch; c.classList.remove("go"); }, 540);
+  });
+  el._str = str; el._p = p;
+  el.setAttribute("aria-label", "Bitcoin $" + str);
+}
+// Realtime prijs via de publieke Bybit-websocket (BTCUSDT.P). Maximaal ~1,4× per seconde getoond zodat de flip zichtbaar blijft.
+function startWS() {
+  if (!("WebSocket" in window)) return;
+  let ws, ping, pending = null, lastShow = 0, timer = null, retry = 2000;
+  const show = () => { timer = null; lastShow = Date.now(); if (pending != null) setPrice(pending); };
+  const open = () => {
+    try { ws = new WebSocket("wss://stream.bybit.com/v5/public/linear"); } catch (e) { return; }
+    ws.onopen = () => {
+      retry = 2000;
+      ws.send(JSON.stringify({ op: "subscribe", args: ["tickers.BTCUSDT"] }));
+      ping = setInterval(() => ws.readyState === 1 && ws.send('{"op":"ping"}'), 20000);
+    };
+    ws.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      const p = m.data && +m.data.lastPrice;
+      if (!p) return;
+      S.wsPrice = p; S.wsAt = Date.now(); pending = p;
+      $("#pulse").classList.add("on");
+      if (document.visibilityState !== "visible") return;
+      const wait = 700 - (Date.now() - lastShow);
+      if (wait <= 0) show(); else if (!timer) timer = setTimeout(show, wait);
+    };
+    ws.onclose = () => { clearInterval(ping); $("#pulse").classList.remove("on"); setTimeout(open, retry); retry = Math.min(retry * 2, 60000); };
+    ws.onerror = () => { try { ws.close(); } catch (e) {} };
+  };
+  open();
 }
 
 /* ---------------------------------------------------------------- WEEKGRAFIEK */

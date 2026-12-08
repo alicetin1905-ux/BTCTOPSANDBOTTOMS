@@ -21,16 +21,14 @@
 </header>
 
 <main>
-  <!-- ======================= NU ======================= -->
+  <!-- ======================= LIVE ======================= -->
   <section id="tab-nu" class="tab active">
     <div class="price-card">
       <div class="price-row">
-        <div>
-          <div class="label">Bitcoin <span id="live-badge" class="badge">data</span></div>
-          <div class="price" id="price">–</div>
-        </div>
+        <div class="label"><i class="pulse" id="pulse"></i>Bitcoin <span id="live-badge" class="badge">data</span></div>
         <div class="chg" id="chg7">–</div>
       </div>
+      <div class="flip" id="price" aria-live="off">–</div>
       <div class="live-sub" id="live-sub"></div>
       <div class="phase" id="phase">–</div>
     </div>
@@ -178,7 +176,7 @@
 </main>
 
 <nav class="bottom" id="nav">
-  <button data-t="nu" class="on"><span>◎</span>Nu</button>
+  <button data-t="nu" class="on"><span class="navlive">●</span>Live</button>
   <button data-t="grafiek"><span>📈</span>Grafiek</button>
   <button data-t="halvings"><span>⛏</span>Halvings</button>
   <button data-t="tijdlijn"><span>☰</span>Tijdlijn</button>
