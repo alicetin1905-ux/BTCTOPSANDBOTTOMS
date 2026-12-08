@@ -46,10 +46,11 @@
       <div class="chips small toggles" id="wk-layers">
         <button data-l="ma50" class="on"><i class="ln" style="background:var(--ma50)"></i>50W-gem.</button>
         <button data-l="ma200" class="on"><i class="ln" style="background:var(--ma200)"></i>200W-gem.</button>
+        <button data-l="rp" class="on"><i class="ln" style="background:var(--rp)"></i>Realized price</button>
         <button data-l="lvl" class="on">ATH / bodem / halving</button>
         <button data-l="ev" class="on">Nieuws</button>
       </div>
-      <div class="wk-info" id="wk-info">Elke kaars = 1 week (groen = hoger gesloten, rood = lager). Tik op de grafiek voor details.</div>
+      <div class="wk-info" id="wk-info">Elke kaars = 1 week met echte open/hoog/laag/slot (Bybit .P vanaf 2020, Bitstamp daarvoor). Tik op de grafiek voor details.</div>
       <div class="wk-stats" id="wk-stats"></div>
     </div>
 
@@ -75,10 +76,20 @@
       <h2>Cyclus-indicatoren</h2>
       <div class="wk-stats" id="ind"></div>
       <div class="chips small" id="ind-tabs" style="margin-top:10px">
-        <button data-i="mayer" class="on">Mayer-multiple</button><button data-i="w200">Prijs ÷ 200W-gem.</button><button data-i="pi">Pi Cycle Top</button>
+        <button data-i="mayer" class="on">Mayer-multiple</button><button data-i="mvrv">MVRV</button><button data-i="w200">Prijs ÷ 200W-gem.</button><button data-i="pi">Pi Cycle Top</button>
       </div>
       <div class="chart-box ind"><canvas id="indchart"></canvas></div>
       <p class="note" id="ind-note"></p>
+    </div>
+
+    <div class="card chart-card">
+      <h2>Sentiment &amp; hefboom</h2>
+      <div class="wk-stats" id="sent"></div>
+      <div class="chips small" id="sent-tabs" style="margin-top:10px">
+        <button data-k="fng" class="on">Fear &amp; Greed</button><button data-k="oi">Open interest</button><button data-k="fund">Funding rate</button>
+      </div>
+      <div class="chart-box ind"><canvas id="sentchart"></canvas></div>
+      <p class="note" id="sent-note"></p>
     </div>
 
     <div class="card">
@@ -116,6 +127,7 @@
         <button data-l="win" class="on">±500 d</button>
         <button data-l="ev" class="on">Nieuws</button>
         <button data-l="w200" class="on">200W-gem.</button>
+        <button data-l="rp" class="on">Realized price</button>
         <button data-l="pi">Pi Cycle</button>
       </div>
       <p class="note">Knijp om te zoomen, sleep om te schuiven. Tik op een stip voor uitleg.</p>
@@ -126,6 +138,7 @@
       <div><i class="dot small" style="background:var(--ath)"></i>Tussentijdse ATH (daarna ≥ 25% gedaald)</div>
       <div><i class="dot" style="background:var(--atl)"></i>Cyclusbodem (ATL van de cyclus)</div>
       <div><i class="bar" style="background:var(--halving)"></i>Halving · <i class="box pre"></i>500 d vóór · <i class="box post"></i>500 d na</div>
+      <div><i class="bar" style="background:var(--rp)"></i>Realized price (gemiddelde aankoopprijs van alle BTC, CoinMetrics)</div>
       <div><i class="bar" style="background:var(--ma200)"></i>200-weeks gemiddelde · <i class="bar" style="background:#38a0ff"></i>111-daags · <i class="bar" style="background:#f59e0b"></i>2× 350-daags (Pi Cycle, ◆ = kruising)</div>
       <div><i class="dot" style="background:var(--pos)"></i>Positief nieuws · <i class="dot" style="background:var(--neg)"></i>Negatief · <i class="dot" style="background:var(--neu)"></i>Neutraal</div>
     </div>

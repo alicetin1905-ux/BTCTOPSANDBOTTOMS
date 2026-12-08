@@ -74,3 +74,18 @@ Historische patronen zijn geen garantie. Dit is geen financieel advies.
 - **Daling vanaf de top:** alle cycli uitgelijnd op hun eigen top (Nu-tab).
 - **Indicatoren:** Mayer-multiple, prijs ÷ 200-weeks gemiddelde en Pi Cycle Top, berekend in de app uit
   de dagprijzen. Op de Grafiek-tab ook als lagen (200W-gem., Pi Cycle).
+
+## Meldingen, echte weekkaarsen, MVRV en sentiment
+
+- **Weekkaarsen** komen uit echte dagkaarsen (`data/weekly.json`): Bybit .P vanaf 2020, Bitstamp vanaf 2011,
+  daarvoor daggemiddelden. De app vult recente weken aan met verse Bybit-kaarsen.
+- **Realized price en MVRV** (CoinMetrics community-API) in `data/onchain.json`: lijn in de week- en
+  hoofdgrafiek, en kaart bij de indicatoren.
+- **Sentiment:** Fear & Greed-historiek (`data/sentiment.json`, alternative.me). Funding rate en open
+  interest haalt de app live van Bybit.
+- **Meldingen via ntfy:** installeer de app *ntfy* en abonneer je op je eigen topic (server ntfy.sh).
+  Zet datzelfde topic als repository-geheim `NTFY_TOPIC` (Settings → Secrets and variables → Actions).
+  De weekupdate stuurt een samenvatting, plus aparte meldingen bij een nieuwe cycluslow, nieuwe ATH,
+  zonewissel van een indicator of een onverklaarde grote beweging. `daily_check.py` (workflow
+  "Dagelijkse BTC-check", 07:00 en 19:00 Belgische wintertijd) meldt tussendoor een nieuwe cycluslow,
+  nieuwe ATH of een beweging van ≥ 7% in 24 uur. Zonder geheim worden er geen meldingen verstuurd.

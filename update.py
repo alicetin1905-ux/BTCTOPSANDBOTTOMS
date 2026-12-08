@@ -58,6 +58,9 @@ BYBIT_START = date(2020, 3, 25)            # eerste dag van BTCUSDT.P
 BITSTAMP_START = date(2011, 8, 18)         # eerste dag Bitstamp BTC/USD
 BITSTAMP_OHLC = "https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=1000&start={start}"
 OHLC_CACHE = DATA / "ohlc_daily.json"
+CM_URL = ("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc"
+          "&metrics=PriceUSD,CapMVRVCur&frequency=1d&page_size=10000&start_time=2010-07-01")
+FNG_URL = "https://api.alternative.me/fng/?limit=0"
 
 
 # ---------------------------------------------------------------- helpers
@@ -315,14 +318,14 @@ def _ts(d: date) -> int:
 
 
 def _bybit_range(start_day: date, end_day: date):
-    """Bybit BTCUSDT.P dagkaarsen [(dag, hoog, laag)] tussen start_day en end_day (per 1000 dagen)."""
+    """Bybit BTCUSDT.P dagkaarsen {dag: (open, hoog, laag, slot)} tussen start_day en end_day (per 1000 dagen)."""
     out = {}
     d = start_day
     while d <= end_day:
         e = min(d + timedelta(days=999), end_day)
         url = BYBIT_KLINE.format(start=_ts(d) * 1000) + f"&end={_ts(e) * 1000 + 86_399_000}"
         for r in fetch_json(url)["result"]["list"]:
-            out[datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date()] = (float(r[2]), float(r[3]))
+            out[datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date()] = tuple(float(x) for x in r[1:5])
         d = e + timedelta(days=1)
     return out
 
@@ -335,7 +338,7 @@ def _bitstamp_range(start_day: date, end_day: date):
         if not rows:
             break
         for r in rows:
-            out[datetime.fromtimestamp(int(r["timestamp"]), timezone.utc).date()] = (float(r["high"]), float(r["low"]))
+            out[datetime.fromtimestamp(int(r["timestamp"]), timezone.utc).date()] = tuple(float(r[k]) for k in ("open", "high", "low", "close"))
         t = int(rows[-1]["timestamp"]) + 86400
         if len(rows) < 1000:
             break
@@ -343,12 +346,12 @@ def _bitstamp_range(start_day: date, end_day: date):
 
 
 def load_ohlc(last_day: date):
-    """Dagelijkse hoog/laag van Bybit .P (vanaf 2020) en Bitstamp (vanaf 2011), met cache in data/ohlc_daily.json.
+    """Dagkaarsen (open/hoog/laag/slot) van Bybit .P (vanaf 2020) en Bitstamp (vanaf 2011), met cache in data/ohlc_daily.json.
     Alleen ontbrekende dagen worden opgehaald; de laatste bewaarde dag wordt altijd ververst (kan onvolledig zijn)."""
     cache = json.loads(OHLC_CACHE.read_text()) if OHLC_CACHE.exists() else {}
     res, status = {}, {}
     for name, first, fetch in (("bybit", BYBIT_START, _bybit_range), ("bitstamp", BITSTAMP_START, _bitstamp_range)):
-        rows = {s2d(d): (h, l) for d, h, l in cache.get(name, [])}
+        rows = {s2d(r[0]): tuple(r[1:]) for r in cache.get(name, []) if len(r) == 5}  # oud formaat (zonder open/slot) = opnieuw ophalen
         start = max(rows) if rows else first
         try:
             rows.update(fetch(start, last_day + timedelta(days=1)))
@@ -356,16 +359,130 @@ def load_ohlc(last_day: date):
         except Exception:
             status[name] = "cache" if rows else "geen"
         res[name] = rows
-    OHLC_CACHE.write_text(json.dumps({k: [[d2s(d), round(h, 2), round(l, 2)] for d, (h, l) in sorted(v.items())]
-                                      for k, v in res.items()}, separators=(",", ":")))
+    OHLC_CACHE.write_text(json.dumps({k: [[d2s(d)] + [round(x, 2) for x in v] for d, v in sorted(rows.items())]
+                                      for k, rows in res.items()}, separators=(",", ":")))
     return res, status
+
+
+def weekly_candles(series, ohlc):
+    """Weekkaarsen (maandag-zondag) uit echte dagkaarsen: Bybit .P waar mogelijk, anders Bitstamp,
+    en vóór aug. 2011 de gemiddelde dagprijs. Uitvoer: [[dagnummer maandag, open, hoog, laag, slot, bron]]."""
+    epoch = date(1970, 1, 1)
+    days = {d: (p, p, p, p, "a") for d, p in series}
+    for d, v in ohlc.get("bitstamp", {}).items():
+        days[d] = (*v, "s")
+    for d, v in ohlc.get("bybit", {}).items():
+        days[d] = (*v, "b")
+    weeks = []
+    for d in sorted(days):
+        o, h, l, c, src = days[d]
+        ws = (d - timedelta(days=d.weekday()) - epoch).days
+        if weeks and weeks[-1][0] == ws:
+            w = weeks[-1]
+            w[2] = max(w[2], h); w[3] = min(w[3], l); w[4] = c
+            if src < w[5]:
+                w[5] = src
+        else:
+            if src == "a" and weeks:  # zonder echte open: slot van vorige week
+                o = weeks[-1][4]; h = max(h, o); l = min(l, o)
+            weeks.append([ws, o, h, l, c, src])
+    return [[w[0]] + [rnd(x) for x in w[1:5]] + [w[5]] for w in weeks]
+
+
+def load_onchain():
+    """MVRV en realized price (gemiddelde aankoopprijs van alle BTC) van CoinMetrics (gratis 'community'-API).
+    Realized price = prijs / MVRV. Bij een fout blijft het vorige bestand staan."""
+    path = DATA / "onchain.json"
+    try:
+        url = CM_URL
+        rows = []
+        while url:
+            j = fetch_json(url, timeout=90)
+            rows += j["data"]
+            url = j.get("next_page_url")
+        epoch = date(1970, 1, 1)
+        out = []
+        for r in rows:
+            if not r.get("CapMVRVCur") or not r.get("PriceUSD"):
+                continue
+            m, p = float(r["CapMVRVCur"]), float(r["PriceUSD"])
+            out.append([(s2d(r["time"][:10]) - epoch).days, rnd(p / m), round(m, 3)])
+        if len(out) > 3000:
+            path.write_text(json.dumps(out, separators=(",", ":")))
+            return out, "live"
+    except Exception:
+        pass
+    return (json.loads(path.read_text()), "cache") if path.exists() else ([], "geen")
+
+
+def load_sentiment():
+    """Fear & Greed-index (alternative.me), volledige historiek sinds feb. 2018."""
+    path = DATA / "sentiment.json"
+    try:
+        d = fetch_json(FNG_URL)["data"]
+        epoch = date(1970, 1, 1)
+        fng = sorted([[(datetime.fromtimestamp(int(x["timestamp"]), timezone.utc).date() - epoch).days, int(x["value"])] for x in d])
+        if len(fng) > 1000:
+            path.write_text(json.dumps(dict(fng=fng), separators=(",", ":")))
+            return dict(fng=fng), "live"
+    except Exception:
+        pass
+    return (json.loads(path.read_text()), "cache") if path.exists() else ({"fng": []}, "geen")
+
+
+def _sma(vals, n):
+    return sum(vals[-n:]) / n if len(vals) >= n else None
+
+
+def indicators(series, onchain, sentiment):
+    """Huidige cyclus-indicatoren + zone (voor meldingen bij zonewissel)."""
+    p = [x[1] for x in series]
+    price = p[-1]
+    s111, s200, s350, s1400 = (_sma(p, n) for n in (111, 200, 350, 1400))
+    mayer = price / s200
+    w200 = price / s1400
+    pi = s111 / (2 * s350)
+    rp, mvrv = (onchain[-1][1], onchain[-1][2]) if onchain else (None, None)
+    fng = sentiment["fng"][-1][1] if sentiment.get("fng") else None
+    zone = dict(
+        mayer="bodemzone" if mayer < 0.8 else "onder 200D" if mayer < 1 else "neutraal" if mayer <= 2.4 else "oververhit",
+        w200="onder 200W" if w200 < 1 else "boven 200W",
+        pi="TOP-SIGNAAL" if pi >= 1 else "geen signaal",
+        mvrv=None if mvrv is None else "onder realized price" if mvrv < 1 else "neutraal" if mvrv < 3.5 else "oververhit",
+        fng=None if fng is None else "extreme angst" if fng <= 20 else "angst" if fng < 45 else "neutraal" if fng <= 55 else "hebzucht" if fng < 80 else "extreme hebzucht",
+    )
+    return dict(mayer=round(mayer, 3), w200_ratio=round(w200, 3), w200=rnd(s1400), pi=round(pi, 3),
+                realized_price=rp, mvrv=mvrv, fng=fng, zone=zone)
+
+
+# ---------------------------------------------------------------- meldingen (ntfy)
+SITE = "https://alicetin1905-ux.github.io/BTCTOPSANDBOTTOMS/"
+ZONE_NAMES = dict(mayer="Mayer-multiple", w200="200-weeks gemiddelde", pi="Pi Cycle Top", mvrv="MVRV", fng="Fear & Greed")
+
+
+def ntfy(title: str, body: str, tags: str = "", priority: str = "default"):
+    """Stuur een melding naar de ntfy-app (topic uit de omgevingsvariabele NTFY_TOPIC). Zonder topic: niets."""
+    import os
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if not topic:
+        return False
+    hdr = {"Title": title.encode("utf-8").decode("latin-1"), "Tags": tags, "Priority": priority, "Click": SITE, **UA}
+    try:
+        req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=body.encode("utf-8"), headers=hdr, method="POST")
+        urllib.request.urlopen(req, timeout=20).read()
+    except Exception:
+        args = ["curl", "-sf", "--max-time", "20", "-d", body, f"https://ntfy.sh/{topic}"]
+        for k, v in hdr.items():
+            args[1:1] = ["-H", f"{k}: {v}"]
+        subprocess.run(args, capture_output=True)
+    return True
 
 
 def day_range(ohlc, d: date):
     """(hoog, laag, bron) van een dag: Bybit .P als die er is, anders Bitstamp."""
     for name, label in (("bybit", "Bybit .P"), ("bitstamp", "Bitstamp")):
         if d in ohlc.get(name, {}):
-            h, l = ohlc[name][d]
+            _, h, l, _ = ohlc[name][d]
             return dict(high=round(h, 1), low=round(l, 1), src=label)
     return None
 
@@ -515,6 +632,10 @@ def main() -> int:
     ohlc, ohlc_status = load_ohlc(series[-1][0])
     events = enrich_events(series, idx, ohlc)
     open_moves = unexplained(big_moves(series, None), events)
+    weeks = weekly_candles(series, ohlc)
+    onchain, onchain_src = load_onchain()
+    sentiment, sentiment_src = load_sentiment()
+    ind = indicators(series, onchain, sentiment)
     atl = min(series, key=lambda x: x[1])
 
     # 7-daagse verandering
@@ -534,7 +655,8 @@ def main() -> int:
         now=now, aths=aths, cycle_bottoms=bottoms, halvings=halvings,
         cycles=stats, window_days=WINDOW,
         bybit_low_source=bybit_src,
-        ohlc_source=ohlc_status,
+        ohlc_source=ohlc_status, onchain_source=onchain_src, sentiment_source=sentiment_src,
+        indicators=ind,
         unexplained_moves=open_moves,
         unexplained_rule=dict(min_move=BIG_MOVE * 100, days=UNEXPLAINED_DAYS, since=d2s(UNEXPLAINED_FROM)),
     )
@@ -544,6 +666,7 @@ def main() -> int:
     (DATA / "prices.json").write_text(json.dumps(prices_out, separators=(",", ":")))
     (DATA / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
     (DATA / "events_enriched.json").write_text(json.dumps(events, ensure_ascii=False, indent=1))
+    (DATA / "weekly.json").write_text(json.dumps(weeks, separators=(",", ":")))
 
     entry = dict(
         run=run_at.isoformat(timespec="seconds"), data_date=now["date"], price=now["price"],
@@ -556,6 +679,7 @@ def main() -> int:
         new_aths=[dict(date=a["date"], price=a["price"]) for a in new_aths],
         cycle_low=bottoms[-1]["price"] if bottoms else None, cycle_low_date=bottoms[-1]["date"] if bottoms else None,
         cycle_low_source=bottoms[-1].get("source", "daggemiddelde") if bottoms else None,
+        ind=ind,
     )
     log.append(entry)
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1))
@@ -592,7 +716,49 @@ def main() -> int:
     with open(LOGS / "update.log", "a", encoding="utf-8") as f:
         f.write(line + "\n")
     print(line)
+    send_notifications(now, prev, bottoms, ind, unexplained(moves, events), new_aths)
     return 0
+
+
+def _usd(v, dec=0):
+    return "$" + f"{v:,.{dec}f}".replace(",", " ").replace(".", ",").replace(" ", ".")
+
+
+def _n(v, dec=2):
+    return (f"{v:+.{dec}f}" if dec == 1 else f"{v:.{dec}f}").replace(".", ",")
+
+
+def send_notifications(now, prev, bottoms, ind, new_unexplained, new_aths):
+    """Wekelijkse samenvatting + aparte melding bij nieuwe cycluslow, zonewissel van een indicator of onverklaarde beweging."""
+    b = bottoms[-1] if bottoms else None
+    z = ind["zone"]
+    body = [f"{_usd(now['price'])} · 7d {_n(now['change_7d'], 1)}% · {now['drawdown_from_ath']:.0f}% onder ATH".replace("7d -", "7d −"),
+            f"Fase: {now['phase']} · dag {now['days_since_halving']} na halving · halving 5 over {now['days_to_next_halving']} d"]
+    if b:
+        body.append(f"Laagste sinds top: {_usd(b['price'], 1)} ({b['date']})")
+    body.append(f"Mayer {_n(ind['mayer'])} ({z['mayer']}) · 200W {_n(ind['w200_ratio'])}x · Pi {_n(ind['pi'])}")
+    if ind.get("mvrv"):
+        body.append(f"MVRV {_n(ind['mvrv'])} · realized price {_usd(ind['realized_price'])}")
+    if ind.get("fng") is not None:
+        body.append(f"Fear & Greed {ind['fng']} ({z['fng']})")
+    sent = ntfy(f"BTC weekupdate {now['date']}", "\n".join(body), tags="bar_chart")
+    if not sent:
+        return
+    alerts = []
+    if prev and prev.get("cycle_low") and b and b["price"] < prev["cycle_low"] - 0.05:
+        alerts.append(f"Nieuwe cycluslow: {_usd(b['price'], 1)} op {b['date']} (vorige: {_usd(prev['cycle_low'], 1)})")
+    for a in new_aths:
+        alerts.append(f"Nieuwe ATH: {_usd(a['price'])} op {a['date']}")
+    pz = (prev or {}).get("ind", {}).get("zone", {})
+    for k, v in z.items():
+        if v and pz.get(k) and pz[k] != v:
+            alerts.append(f"{ZONE_NAMES[k]}: {pz[k]} -> {v}")
+    if alerts:
+        ntfy("BTC: signaal gewijzigd", "\n".join(alerts), tags="rotating_light", priority="high")
+    if new_unexplained:
+        ntfy("BTC: grote beweging zonder verklaring",
+             "\n".join(f"{m['date']}: {m['change_7d']:+.0f}% in 7 dagen ({_usd(m['price'])})" for m in new_unexplained)
+             + "\nNog geen gebeurtenis in de tijdlijn. Vraag Claude om de oorzaak toe te voegen.", tags="warning", priority="high")
 
 
 if __name__ == "__main__":

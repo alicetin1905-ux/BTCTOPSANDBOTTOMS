@@ -1,0 +1,35 @@
+# Twee keer per dag: alleen een melding (ntfy) bij een nieuwe cycluslow, nieuwe ATH of beweging >= 7% in 24 uur.
+# Commit niets. Zonder het geheim NTFY_TOPIC doet hij niets.
+name: Dagelijkse BTC-check
+
+on:
+  schedule:
+    - cron: "0 6,18 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Vorige meldingen ophalen
+        uses: actions/cache/restore@v4
+        with:
+          path: .daily_state.json
+          key: daily-state-${{ github.run_id }}
+          restore-keys: daily-state-
+      - name: Check
+        run: python daily_check.py
+      - name: Meldingen bewaren
+        uses: actions/cache/save@v4
+        with:
+          path: .daily_state.json
+          key: daily-state-${{ github.run_id }}

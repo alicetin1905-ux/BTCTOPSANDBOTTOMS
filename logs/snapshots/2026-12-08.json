@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-09T00:00:30+01:00",
+ "generated": "2026-12-09T00:22:15+01:00",
  "source": "blockchain.info — gemiddelde dagprijs (USD) over grote beurzen",
  "first_date": "2010-08-18",
  "last_date": "2026-12-08",
@@ -53,7 +53,7 @@
   "in_pre_window": true,
   "in_post_window": false,
   "change_7d": -20.2,
-  "block_height": 979346
+  "block_height": 979348
  },
  "aths": [
   {
@@ -446,7 +446,7 @@
     "date": "2026-12-05",
     "price": 40769.5
    },
-   "blocks_remaining": 70654,
+   "blocks_remaining": 70652,
    "est_date_current_speed": "2028-05-13",
    "avg_block_seconds": 639.5
   }
@@ -514,10 +514,28 @@
   }
  ],
  "window_days": 500,
- "bybit_low_source": "cache",
+ "bybit_low_source": "live",
  "ohlc_source": {
-  "bybit": "cache",
+  "bybit": "live",
   "bitstamp": "live"
+ },
+ "onchain_source": "live",
+ "sentiment_source": "live",
+ "indicators": {
+  "mayer": 0.673,
+  "w200_ratio": 0.693,
+  "w200": 68486.0,
+  "pi": 0.512,
+  "realized_price": 51652.0,
+  "mvrv": 0.923,
+  "fng": 7,
+  "zone": {
+   "mayer": "bodemzone",
+   "w200": "onder 200W",
+   "pi": "geen signaal",
+   "mvrv": "onder realized price",
+   "fng": "extreme angst"
+  }
  },
  "unexplained_moves": [],
  "unexplained_rule": {

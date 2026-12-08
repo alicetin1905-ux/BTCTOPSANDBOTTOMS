@@ -1,6 +1,6 @@
 [
  {
-  "run": "2026-12-09T00:00:30+01:00",
+  "run": "2026-12-09T00:22:15+01:00",
   "data_date": "2026-12-08",
   "price": 47490.0,
   "change_7d": -20.2,
@@ -12,7 +12,7 @@
   "days_to_next_halving": 490,
   "cycle_progress": 66.3,
   "phase": "bear",
-  "block_height": 979346,
+  "block_height": 979348,
   "next_halving_est": "2028-04-11",
   "big_moves": [
    {
@@ -26,6 +26,22 @@
   "new_aths": [],
   "cycle_low": 40769.5,
   "cycle_low_date": "2026-12-05",
-  "cycle_low_source": "Bybit BTCUSDT.P (intraday)"
+  "cycle_low_source": "Bybit BTCUSDT.P (intraday)",
+  "ind": {
+   "mayer": 0.673,
+   "w200_ratio": 0.693,
+   "w200": 68486.0,
+   "pi": 0.512,
+   "realized_price": 51652.0,
+   "mvrv": 0.923,
+   "fng": 7,
+   "zone": {
+    "mayer": "bodemzone",
+    "w200": "onder 200W",
+    "pi": "geen signaal",
+    "mvrv": "onder realized price",
+    "fng": "extreme angst"
+   }
+  }
  }
 ]

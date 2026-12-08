@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TZ: Europe/Brussels   # logtijden in Belgische tijd
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}   # meldingen naar de ntfy-app (leeg = geen meldingen)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
