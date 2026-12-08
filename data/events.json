@@ -45,5 +45,8 @@
  {"date": "2025-03-06", "type": "pos", "title": "Strategische BTC-reserve VS", "text": "Executive order voor een Strategic Bitcoin Reserve."},
  {"date": "2025-04-02", "type": "neg", "title": "'Liberation Day'-heffingen", "text": "Brede VS-importheffingen; BTC zakt naar ~$75.000."},
  {"date": "2025-07-18", "type": "pos", "title": "GENIUS Act", "text": "Eerste VS-stablecoinwet ondertekend tijdens 'Crypto Week'."},
- {"date": "2025-10-10", "type": "neg", "title": "100%-heffing China", "text": "Aankondiging van 100% heffing op China; grootste liquidatie ooit (~$19 mld)."}
+ {"date": "2025-10-10", "type": "neg", "title": "100%-heffing China", "text": "Aankondiging van 100% heffing op China; grootste liquidatie ooit (~$19 mld)."},
+ {"date": "2026-12-02", "type": "neg", "title": "Waarschuwing over AI en cryptografie", "text": "NSA, CISA en het Witte Huis melden dat Amerikaanse AI-bedrijven zwaktes in cryptografie vonden. Geen directe dreiging, maar overstap naar post-quantum moet versnellen. Begin van de onrust."},
+ {"date": "2026-12-05", "type": "neg", "title": "AI vindt zwakte in cryptografie", "text": "Anthropic en OpenAI bevestigen dat hun modellen los van elkaar zwaktes vonden in de wiskunde achter cryptografie. Angst over de veiligheid van BTC-handtekeningen, ETF-uitstroom en gedwongen verkopen: weekendcrash tot ~$41.000 intraday, onder de 'realized price'. Bitcoin zelf werd niet gekraakt."},
+ {"date": "2026-12-08", "type": "pos", "title": "Bitcoin werkt aan quantumveilige upgrade", "text": "Negen Bitcoin-ontwikkelaars beloven tegen eind januari voorstellen voor quantumbestendige handtekeningen, gesteund door BlackRock, Fidelity, Coinbase en Strategy. Anthropic verbiedt Claude om nieuwe aanvallen op cryptografie te ontwikkelen. Prijs herstelt deels."}
 ]
