@@ -12,7 +12,7 @@ const nf2 = new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 2, maximumFr
 const dfShort = new Intl.DateTimeFormat("nl-BE", { day: "numeric", month: "short", year: "numeric" });
 const nf01 = new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 1 });
 const usd = (p) => p == null ? "–" : "$" + (p >= 100 ? nf01.format(p) : nf2.format(p));
-const usdK = (p) => p == null ? "–" : p >= 10000 ? "$" + nf2.format(p / 1000).replace(/,?0+$/, "").replace(/,(\d)\d$/, ",$1") + "k"
+const usdK = (p) => p == null ? "–" : p >= 10000 ? "$" + new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.round(p / 100) / 10) + "k"
   : p >= 100 ? "$" + nf0.format(p) : "$" + nf2.format(p);
 const pct = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + nf0.format(Math.abs(v) >= 10 ? Math.abs(v) : Math.round(Math.abs(v) * 10) / 10).replace(/^(\d)$/, "$1") + "%";
 const pct1 = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + nf2.format(Math.abs(v)).replace(/0$/, "") + "%";
@@ -59,7 +59,7 @@ function renderNow() {
   const stats = [
     ["Dagen sinds halving", nf0.format(n.days_since_halving), `Halving 4 · ${dt(n.last_halving)}`],
     ["Volgende halving", n.days_to_next_halving != null ? nf0.format(n.days_to_next_halving) + " d" : "–", next ? `~${dt(next.date)} · blok ${nf0.format(next.block)}` : ""],
-    ["All-time high", usd(n.ath.price), `${dt(n.ath.date)} · ${nf0.format(n.days_since_ath)} d geleden`],
+    ["All-time high", usd(n.ath.price), `${dt(n.ath.date)} · ${nf0.format(n.days_since_ath)} d geleden${n.ath.source ? " · Bybit .P" : ""}`],
     ["Daling vanaf ATH", "−" + nf2.format(n.drawdown_from_ath).replace(/0$/, "") + "%", "", "neg"],
     [bottom && !bottom.confirmed ? "Laagste sinds top (voorlopig)" : "Laatste cyclusbodem", bottom ? usd(bottom.price) : "–",
       bottom ? `${dt(bottom.date)} · ${pct(n.gain_from_last_bottom)} sindsdien${bottom.source ? " · Bybit .P" : ""}` : ""],
@@ -177,6 +177,7 @@ async function livePrice() {
   let L;
   try { L = await fetchLive(); } catch (e) { return; } // offline: dataprijs blijft staan
   if (!L || !isFinite(L.p)) return;
+  S.summary.now.price = L.p; updateNowDerived(); renderNow();
   $("#price").textContent = usd(L.p);
   $("#live-badge").textContent = "live · " + L.src; $("#live-badge").classList.add("live");
   if (isFinite(L.ch)) setChg(L.ch, "24u");
@@ -191,42 +192,70 @@ async function livePrice() {
     else renderWkStats();
   }
 }
-// Zakt de Bybit .P-prijs onder de bewaarde cyclus-low, dan meteen overal aanpassen (zonder op de weekupdate te wachten).
-function applyLiveLow(lo, day) {
+// Top en bodem van de huidige cyclus bijwerken met Bybit BTCUSDT.P-waarden (intraday) en alles wat ervan afhangt herberekenen.
+const r1 = (v) => Math.round(v * 10) / 10;
+function applyCycle(upd) {
   const s = S.summary, b = s.cycle_bottoms[s.cycle_bottoms.length - 1];
-  if (!b || b.confirmed || lo >= b.price) return false;
-  const today = day || new Date().toISOString().slice(0, 10);
+  if (!b) return false;
   const top = s.aths.find((a) => a.date === b.after_top);
-  Object.assign(b, { price: Math.round(lo * 10) / 10, date: today, days_from_top: daysBetween(b.after_top, today),
-    drawdown: Math.round((1 - lo / top.price) * 1000) / 10, source: "Bybit BTCUSDT.P (intraday, live)" });
+  if (!top) return false;
+  const src = "Bybit BTCUSDT.P (intraday)";
+  let changed = false;
+  if (upd.ath && upd.ath > top.price + 0.05) {
+    Object.assign(top, { price: r1(upd.ath), date: upd.athDate, source: src });
+    b.after_top = top.date; changed = true;
+  }
+  if (upd.low && !b.confirmed && upd.low < b.price - 0.05) {
+    Object.assign(b, { price: r1(upd.low), date: upd.lowDate, source: src }); changed = true;
+  }
+  if (!changed) return false;
+  b.days_from_top = daysBetween(top.date, b.date);
+  b.drawdown = r1((1 - b.price / top.price) * 100);
   Object.assign(top, { low: b.price, low_date: b.date, max_drawdown: b.drawdown });
   const c = s.cycles[s.cycles.length - 1];
-  Object.assign(c, { bottom_date: b.date, bottom_price: b.price, days_top_to_bottom: b.days_from_top,
-    days_halving_to_bottom: daysBetween(c.halving, b.date), drawdown: b.drawdown });
-  s.now.last_bottom = b;
-  s.now.days_since_last_bottom = 0;
-  const h = s.halvings.find((x) => x.window_low && Math.abs(daysBetween(x.date, b.date)) <= s.window_days);
-  if (h && b.price < h.window_low.price) h.window_low = { date: b.date, price: b.price };
-  S.weeks = null; // weekkaarsen opnieuw opbouwen met de nieuwe low
+  Object.assign(c, { top_date: top.date, top_price: top.price, days_halving_to_top: daysBetween(c.halving, top.date),
+    gain_halving_to_top: r1((top.price / c.halving_price - 1) * 100), bottom_date: b.date, bottom_price: b.price,
+    days_top_to_bottom: b.days_from_top, days_halving_to_bottom: daysBetween(c.halving, b.date), drawdown: b.drawdown });
+  const n = s.now;
+  n.last_bottom = b;
+  n.days_since_last_bottom = Math.max(0, daysBetween(b.date, s.last_date));
+  if (top.price >= n.ath.price) { n.ath = top; n.days_since_ath = daysBetween(top.date, s.last_date); }
+  updateNowDerived();
+  for (const h of s.halvings) {
+    const inWin = (d) => Math.abs(daysBetween(h.date, d)) <= s.window_days;
+    if (h.window_low && inWin(b.date) && b.price < h.window_low.price) h.window_low = { date: b.date, price: b.price };
+    if (h.window_high && inWin(top.date) && top.price > h.window_high.price) h.window_high = { date: top.date, price: top.price };
+  }
+  S.weeks = null; // weekkaarsen opnieuw opbouwen
   renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline();
   if (S.charts.main) buildMain();
   return true;
 }
-// Bij het openen: laagste prijs sinds de top uit de Bybit .P-dagkaarsen (vangt ook lows die de weekupdate miste).
-async function syncBybitLow() {
+function updateNowDerived() {
+  const n = S.summary.now;
+  n.drawdown_from_ath = r1((1 - n.price / n.ath.price) * 100);
+  if (n.last_bottom) n.gain_from_last_bottom = r1((n.price / n.last_bottom.price - 1) * 100);
+}
+const applyLiveLow = (lo) => applyCycle({ low: lo, lowDate: new Date().toISOString().slice(0, 10) });
+
+// Bij het openen: top en bodem uit de Bybit .P-dagkaarsen (vangt ook wat de weekupdate miste; GitHub kan Bybit niet bereiken).
+async function syncBybit() {
   try {
-    const b = S.summary.cycle_bottoms[S.summary.cycle_bottoms.length - 1];
+    const s = S.summary, b = s.cycle_bottoms[s.cycle_bottoms.length - 1];
     if (!b || b.confirmed) return;
-    const start = ms(b.after_top) + DAY;
+    const start = ms(b.after_top) - 60 * DAY;
     const r = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&start=${start}&limit=1000`, { cache: "no-store" });
     const rows = (await r.json()).result.list;
     if (!rows || !rows.length) return;
-    const m = rows.reduce((a, x) => (+x[3] < +a[3] ? x : a));
-    applyLiveLow(+m[3], new Date(+m[0]).toISOString().slice(0, 10));
-  } catch (e) { /* Bybit onbereikbaar: bewaarde waarde blijft */ }
+    const day = (x) => new Date(+x[0]).toISOString().slice(0, 10);
+    const hi = rows.reduce((a, x) => (+x[2] > +a[2] ? x : a));
+    const after = rows.filter((x) => +x[0] > +hi[0]);
+    const lo = after.length ? after.reduce((a, x) => (+x[3] < +a[3] ? x : a)) : null;
+    applyCycle({ ath: +hi[2], athDate: day(hi), low: lo ? +lo[3] : null, lowDate: lo ? day(lo) : null });
+  } catch (e) { /* Bybit onbereikbaar: bewaarde waarden blijven */ }
 }
 function startLive() {
-  syncBybitLow();
+  syncBybit();
   livePrice();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
@@ -248,10 +277,12 @@ function weeklyCandles() {
     } else { cur.h = Math.max(cur.h, p); cur.l = Math.min(cur.l, p); cur.c = p; }
   }
   const b = S.summary.cycle_bottoms[S.summary.cycle_bottoms.length - 1];
-  if (b && b.source) { // bodemweek: lont tot de echte Bybit-low
-    const d = Math.round(ms(b.date) / DAY), w = out.find((x) => x.ws === d - ((d + 3) % 7));
-    if (w) w.l = Math.min(w.l, b.price);
-  }
+  const live = S.summary.now.price, lw = out[out.length - 1]; // lopende week: live prijs als slot
+  if (live) { lw.c = live; lw.h = Math.max(lw.h, live); lw.l = Math.min(lw.l, live); }
+  const weekOf = (iso) => { const d = Math.round(ms(iso) / DAY); return out.find((x) => x.ws === d - ((d + 3) % 7)); };
+  if (b && b.source) { const w = weekOf(b.date); if (w) w.l = Math.min(w.l, b.price); } // lont tot de echte Bybit-low
+  const t = b && S.summary.aths.find((a) => a.date === b.after_top);
+  if (t && t.source) { const w = weekOf(t.date); if (w) w.h = Math.max(w.h, t.price); } // lont tot de echte Bybit-top
   addMAs(out);
   return out;
 }
@@ -525,7 +556,7 @@ function showInfo(m) {
   if (m.t === "ath" || m.t === "ath2") {
     const a = m.a;
     el.innerHTML = box(a.kind === "secondary" ? "Tussentijdse ATH" : "Cyclus-ATH (top)", dt(a.date),
-      `<b>${usd(a.price)}</b> — ${a.still_standing ? `staat nog steeds (${nf0.format(a.stood_days)} dagen)` : `${nf0.format(a.stood_days)} dagen ongebroken`}.<br>Grootste daling daarna: <b class="down">−${n1(a.max_drawdown)}%</b>${a.low_date ? ` tot ${usd(a.low)} (${dt(a.low_date)})` : ""}.`, css("--ath"));
+      `${a.source ? `<span class='muted'>Bron: ${esc(a.source)}</span><br>` : ""}<b>${usd(a.price)}</b> — ${a.still_standing ? `staat nog steeds (${nf0.format(a.stood_days)} dagen)` : `${nf0.format(a.stood_days)} dagen ongebroken`}.<br>Grootste daling daarna: <b class="down">−${n1(a.max_drawdown)}%</b>${a.low_date ? ` tot ${usd(a.low)} (${dt(a.low_date)})` : ""}.`, css("--ath"));
   } else if (m.t === "atl") {
     const b = m.b;
     el.innerHTML = box(b.confirmed ? "Cyclusbodem (ATL van de cyclus)" : "Laagste punt sinds de top (voorlopig)", dt(b.date),

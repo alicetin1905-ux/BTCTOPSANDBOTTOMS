@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08T23:25:21+01:00",
+ "generated": "2026-12-08T23:30:16+01:00",
  "source": "blockchain.info — gemiddelde dagprijs (USD) over grote beurzen",
  "first_date": "2010-08-18",
  "last_date": "2026-12-08",
@@ -17,23 +17,24 @@
   "cycle_length_est": 1452,
   "cycle_progress": 66.3,
   "ath": {
-   "date": "2025-10-07",
-   "price": 124777.0,
+   "date": "2025-10-06",
+   "price": 126150.0,
    "kind": "cycle",
-   "stood_days": 427,
+   "stood_days": 428,
    "still_standing": true,
-   "max_drawdown": 67.3,
+   "max_drawdown": 67.7,
    "low": 40769.5,
-   "low_date": "2026-12-05"
+   "low_date": "2026-12-05",
+   "source": "Bybit BTCUSDT.P (intraday)"
   },
-  "drawdown_from_ath": 61.9,
-  "days_since_ath": 427,
+  "drawdown_from_ath": 62.4,
+  "days_since_ath": 428,
   "last_bottom": {
    "date": "2026-12-05",
    "price": 40769.5,
-   "after_top": "2025-10-07",
-   "drawdown": 67.3,
-   "days_from_top": 424,
+   "after_top": "2025-10-06",
+   "drawdown": 67.7,
+   "days_from_top": 425,
    "confirmed": false,
    "source": "Bybit BTCUSDT.P (intraday)"
   },
@@ -216,14 +217,15 @@
    "low_date": "2025-04-09"
   },
   {
-   "date": "2025-10-07",
-   "price": 124777.0,
+   "date": "2025-10-06",
+   "price": 126150.0,
    "kind": "cycle",
-   "stood_days": 427,
+   "stood_days": 428,
    "still_standing": true,
-   "max_drawdown": 67.3,
+   "max_drawdown": 67.7,
    "low": 40769.5,
-   "low_date": "2026-12-05"
+   "low_date": "2026-12-05",
+   "source": "Bybit BTCUSDT.P (intraday)"
   }
  ],
  "cycle_bottoms": [
@@ -262,9 +264,9 @@
   {
    "date": "2026-12-05",
    "price": 40769.5,
-   "after_top": "2025-10-07",
-   "drawdown": 67.3,
-   "days_from_top": 424,
+   "after_top": "2025-10-06",
+   "drawdown": 67.7,
+   "days_from_top": 425,
    "confirmed": false,
    "source": "Bybit BTCUSDT.P (intraday)"
   }
@@ -445,8 +447,8 @@
     "price": 40769.5
    },
    "blocks_remaining": 70655,
-   "est_date_current_speed": "2028-05-13",
-   "avg_block_seconds": 638.5
+   "est_date_current_speed": "2028-04-11",
+   "avg_block_seconds": 600.0
   }
  ],
  "cycles": [
@@ -499,18 +501,18 @@
    "cycle": 4,
    "halving": "2024-04-20",
    "halving_price": 63824.0,
-   "top_date": "2025-10-07",
-   "top_price": 124777.0,
-   "days_halving_to_top": 535,
-   "gain_halving_to_top": 95.5,
+   "top_date": "2025-10-06",
+   "top_price": 126150.0,
+   "days_halving_to_top": 534,
+   "gain_halving_to_top": 97.7,
    "bottom_date": "2026-12-05",
    "bottom_price": 40769.5,
    "bottom_confirmed": false,
-   "days_top_to_bottom": 424,
+   "days_top_to_bottom": 425,
    "days_halving_to_bottom": 959,
-   "drawdown": 67.3
+   "drawdown": 67.7
   }
  ],
  "window_days": 500,
- "bybit_low_source": "cache"
+ "bybit_low_source": "live"
 }

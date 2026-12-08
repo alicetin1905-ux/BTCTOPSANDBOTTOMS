@@ -48,9 +48,9 @@ SECONDARY_DD = 0.25          # tussentijdse ATH: daarna >= 25% gedaald voor nieu
 BIG_MOVE = 0.15              # weekbeweging >= 15% wordt gelogd als 'grote beweging'
 
 UA = {"User-Agent": "btc-cycle-tracker/1.0"}
-# Huidige cyclusbodem: echte intraday-low van de Bybit perpetual (BTCUSDT.P)
+# Huidige cyclus: echte intraday-top en -bodem van de Bybit perpetual (BTCUSDT.P)
 BYBIT_KLINE = "https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&start={start}&limit=1000"
-BYBIT_CACHE = DATA / "bybit_low.json"   # laatste geslaagde waarde (Bybit blokkeert o.a. Amerikaanse servers)
+BYBIT_CACHE = DATA / "bybit_cycle.json"   # laatste geslaagde waarde (Bybit blokkeert o.a. Amerikaanse servers)
 
 
 # ---------------------------------------------------------------- helpers
@@ -338,9 +338,9 @@ def big_moves(series, since: date | None):
     return out
 
 
-def bybit_low_since(top: date):
-    """Laagste intraday-prijs van BTCUSDT.P (Bybit) vanaf de dag na de top."""
-    start = int(datetime(top.year, top.month, top.day, tzinfo=timezone.utc).timestamp() * 1000) + 86_400_000
+def bybit_daily(start_day: date):
+    """Dagkaarsen van BTCUSDT.P (Bybit) vanaf start_day: [(datum, hoog, laag)], oud -> nieuw."""
+    start = int(datetime(start_day.year, start_day.month, start_day.day, tzinfo=timezone.utc).timestamp() * 1000)
     rows = []
     while True:
         lst = fetch_json(BYBIT_KLINE.format(start=start))["result"]["list"]
@@ -348,40 +348,51 @@ def bybit_low_since(top: date):
         if len(lst) < 1000:
             break
         start = max(int(r[0]) for r in lst) + 86_400_000
-    if not rows:
-        return None
-    r = min(rows, key=lambda r: float(r[3]))
-    return dict(date=d2s(datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date()), price=round(float(r[3]), 1))
+    out = {datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).date(): (float(r[2]), float(r[3])) for r in rows}
+    return [(d, h, l) for d, (h, l) in sorted(out.items())]
 
 
-def apply_bybit_low(bottoms, aths, last_day):
-    """Vervang de bodem van de huidige cyclus door de Bybit .P-low. Geeft 'live', 'cache' of None terug."""
+def apply_bybit(aths, bottoms, last_day):
+    """Top en bodem van de huidige cyclus vervangen door de intraday-waarden van Bybit BTCUSDT.P.
+    Top = hoogste high vanaf 60 dagen voor de top (daggemiddelde); bodem = laagste low daarna.
+    Geeft 'live', 'cache' of None terug."""
     if not bottoms:
         return None
     b = bottoms[-1]
-    top = s2d(b["after_top"])
-    bl, src = None, None
+    top = next((a for a in aths if a["date"] == b["after_top"]), None)
+    if top is None:
+        return None
+    avg_top = top["date"]
+    data, src = None, None
     try:
-        bl = bybit_low_since(top)
-        if bl:
+        rows = bybit_daily(s2d(avg_top) - timedelta(days=60))
+        if rows:
+            hi = max(rows, key=lambda r: r[1])
+            after = [r for r in rows if r[0] > hi[0]]
+            lo = min(after, key=lambda r: r[2]) if after else None
+            data = dict(avg_top=avg_top, ath_date=d2s(hi[0]), ath=round(hi[1], 1),
+                        low_date=d2s(lo[0]) if lo else None, low=round(lo[2], 1) if lo else None)
             src = "live"
-            BYBIT_CACHE.write_text(json.dumps(dict(after_top=b["after_top"], **bl)))
+            BYBIT_CACHE.write_text(json.dumps(data))
     except Exception:
-        bl = None
-    if bl is None and BYBIT_CACHE.exists():
+        data = None
+    if data is None and BYBIT_CACHE.exists():
         c = json.loads(BYBIT_CACHE.read_text())
-        if c.get("after_top") == b["after_top"]:
-            bl, src = dict(date=c["date"], price=c["price"]), "cache"
-    if not bl or (src == "cache" and b["price"] < bl["price"]):
-        return None  # daggemiddelde ligt al lager dan de bewaarde Bybit-low
-    top_price = next(a["price"] for a in aths if a["date"] == b["after_top"])
-    d = s2d(bl["date"])
-    b.update(date=bl["date"], price=bl["price"], drawdown=round((1 - bl["price"] / top_price) * 100, 1),
-             days_from_top=(d - top).days, confirmed=(last_day - d).days >= 180,
-             source="Bybit BTCUSDT.P (intraday)")
-    for a in aths:
-        if a["date"] == b["after_top"]:
-            a.update(low=b["price"], low_date=b["date"], max_drawdown=b["drawdown"])
+        if c.get("avg_top") == avg_top:
+            data, src = c, "cache"
+    if not data:
+        return None
+    label = "Bybit BTCUSDT.P (intraday)"
+    td = s2d(data["ath_date"])
+    top.update(date=data["ath_date"], price=data["ath"], source=label,
+               stood_days=(last_day - td).days if top["still_standing"] else top["stood_days"])
+    b["after_top"] = data["ath_date"]
+    if data["low"] is not None and not (src == "cache" and b["price"] < data["low"]):
+        b.update(date=data["low_date"], price=data["low"], source=label)
+    d = s2d(b["date"])
+    b.update(drawdown=round((1 - b["price"] / top["price"]) * 100, 1), days_from_top=(d - td).days,
+             confirmed=(last_day - d).days >= 180)
+    top.update(low=b["price"], low_date=b["date"], max_drawdown=b["drawdown"])
     return src
 
 
@@ -412,15 +423,18 @@ def main() -> int:
     aths = find_aths(series)
     cycle_tops = [a for a in aths if a["kind"] == "cycle"]
     bottoms = find_cycle_bottoms(series, cycle_tops)
-    bybit_src = apply_bybit_low(bottoms, aths, series[-1][0])
+    bybit_src = apply_bybit(aths, bottoms, series[-1][0])
     halvings = halving_windows(series, idx, height, avg_block)
-    if bybit_src:  # laagste punt in het halvingvenster ook op de Bybit-low zetten
+    if bybit_src:  # hoogste/laagste punt in de halvingvensters ook op de Bybit-waarden zetten
         b = bottoms[-1]
+        t = next(a for a in aths if a["date"] == b["after_top"])
         for h in halvings:
-            wl = h.get("window_low")
             hd = s2d(h["date"])
-            if wl and hd - timedelta(days=WINDOW) <= s2d(b["date"]) <= hd + timedelta(days=WINDOW) and b["price"] < wl["price"]:
+            inwin = lambda ds: hd - timedelta(days=WINDOW) <= s2d(ds) <= hd + timedelta(days=WINDOW)
+            if h.get("window_low") and inwin(b["date"]) and b["price"] < h["window_low"]["price"]:
                 h["window_low"] = dict(date=b["date"], price=b["price"])
+            if h.get("window_high") and inwin(t["date"]) and t["price"] > h["window_high"]["price"]:
+                h["window_high"] = dict(date=t["date"], price=t["price"])
     stats = cycle_stats(series, idx, halvings, cycle_tops, bottoms)
     now = current_position(series, halvings, cycle_tops, bottoms, stats, aths)
     events = enrich_events(series, idx)
@@ -481,7 +495,7 @@ def main() -> int:
         csv.writer(f).writerows(rows)
 
     line = (f"{run_at:%Y-%m-%d %H:%M} OK  BTC ${now['price']:,.0f}  7d {now['change_7d']:+.1f}%  "
-            f"ATH ${now['ath']['price']:,.0f} ({now['ath']['date']})  drawdown -{now['drawdown_from_ath']}%  "
+            f"ATH ${now['ath']['price']:,.1f} ({now['ath']['date']})  drawdown -{now['drawdown_from_ath']}%  "
             f"dag {now['days_since_halving']} na halving ({now['cycle_progress']}%)  fase: {now['phase']}  "
             f"volgende halving ~{now['next_halving_est']}")
     if bottoms:

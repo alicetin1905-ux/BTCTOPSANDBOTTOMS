@@ -26,7 +26,7 @@ Mobiele webapp (installeerbaar op je gsm) die toont waar we staan in de 4-jarige
 - Prijzen: blockchain.info (gemiddelde dagprijs over grote beurzen, sinds 18 aug 2010)
 - Blokhoogte en bloktijd: mempool.space
 - Live prijs in de app: Bybit BTCUSDT.P (perpetual, elke 15 s), met CoinGecko als reserve
-- Bodem van de huidige cyclus: echte intraday-low op Bybit BTCUSDT.P (laatste waarde bewaard in `data/bybit_low.json`). Zakt de live prijs eronder, dan past de app dat meteen overal aan
+- Top en bodem van de huidige cyclus: echte intraday-waarden op Bybit BTCUSDT.P (laatste waarden bewaard in `data/bybit_cycle.json`). De app haalt ze bij het openen ook zelf op en past een nieuwe low meteen overal aan
 
 Dit zijn dagprijzen, dus de ATH's liggen iets lager dan de intraday-pieken (bv. $124.777 i.p.v. ~$126.000 op 6–7 okt 2025).
 
@@ -58,7 +58,7 @@ Dit draait elke maandag om 09:00. macOS kan achtergrondprocessen de toegang tot 
 
 - **Cyclus-ATH**: een all-time high die minstens 365 dagen niet gebroken werd (of nog steeds staat)
 - **Tussentijdse ATH**: een ATH waarna de prijs minstens 25% daalde voordat er een nieuwe ATH kwam
-- **Cyclusbodem**: de laagste prijs tussen twee cyclus-toppen (voor de huidige cyclus: intraday-low op Bybit BTCUSDT.P). Voor de huidige cyclus blijft die *voorlopig* tot er 180 dagen geen lagere prijs meer kwam
+- **Cyclusbodem**: de laagste prijs tussen twee cyclus-toppen (voor de huidige cyclus: intraday-low op Bybit BTCUSDT.P, net als de top). Voor de huidige cyclus blijft die *voorlopig* tot er 180 dagen geen lagere prijs meer kwam
 - **Fase**: gebaseerd op het aantal dagen sinds de halving, vergeleken met de vorige cycli
 
 Historische patronen zijn geen garantie. Dit is geen financieel advies.
