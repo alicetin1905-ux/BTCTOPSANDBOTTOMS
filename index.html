@@ -34,6 +34,24 @@
       <div class="phase" id="phase">–</div>
     </div>
 
+    <div class="card chart-card wk-card">
+      <div class="wk-head">
+        <h2>Weekgrafiek</h2>
+        <div class="chips small" id="wk-ranges">
+          <button data-r="6m">6m</button><button data-r="1j">1j</button><button data-r="2j" class="on">2j</button><button data-r="4j">4j</button><button data-r="alles">Alles</button>
+        </div>
+      </div>
+      <div class="chart-box wk"><canvas id="weekly"></canvas></div>
+      <div class="chips small toggles" id="wk-layers">
+        <button data-l="ma50" class="on"><i class="ln" style="background:var(--ma50)"></i>50W-gem.</button>
+        <button data-l="ma200" class="on"><i class="ln" style="background:var(--ma200)"></i>200W-gem.</button>
+        <button data-l="lvl" class="on">ATH / bodem / halving</button>
+        <button data-l="ev" class="on">Nieuws</button>
+      </div>
+      <div class="wk-info" id="wk-info">Elke kaars = 1 week (groen = hoger gesloten, rood = lager). Tik op de grafiek voor details.</div>
+      <div class="wk-stats" id="wk-stats"></div>
+    </div>
+
     <div class="card clock-card">
       <h2>Positie in de 4-jarige cyclus</h2>
       <div class="clock-wrap"><svg id="clock" viewBox="-22 -4 344 308" role="img" aria-label="Cyclusklok"></svg></div>

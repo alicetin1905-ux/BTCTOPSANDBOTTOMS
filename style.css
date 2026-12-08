@@ -3,7 +3,7 @@
   --line: #e2e5ea; --accent: #f7931a; --price: #e07b00;
   --ath: #12a150; --atl: #d93a3a; --halving: #7c4dff; --pre: rgba(33,150,243,.10); --post: rgba(247,147,26,.12);
   --pos: #16a34a; --neg: #dc2626; --neu: #64748b;
-  --exp: #22c55e; --top: #f59e0b; --bear: #ef4444; --bot: #3b82f6; --prez: #a855f7;
+  --ma50: #38a0ff; --ma200: #d946ef; --exp: #22c55e; --top: #f59e0b; --bear: #ef4444; --bot: #3b82f6; --prez: #a855f7;
   --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.04);
 }
 @media (prefers-color-scheme: dark) {
@@ -169,3 +169,17 @@ nav.bottom button.on span { filter: none; opacity: 1; }
   .grid { grid-template-columns: repeat(3, 1fr); }
   .price { font-size: 40px; }
 }
+
+/* weekgrafiek */
+.wk-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px; }
+.wk-head h2 { margin: 0; white-space: nowrap; }
+.chips.small button { padding: 4px 10px; font-size: 12px; }
+.chart-box.wk { height: 300px; touch-action: pan-y; margin: 6px 0 8px; }
+.ln { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: 3px; }
+.wk-info { font-size: 12.5px; color: var(--muted); padding: 8px 4px 0; min-height: 34px; }
+.wk-info b { color: var(--text); }
+.wk-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.wk-stats > div { background: var(--card2); border-radius: 10px; padding: 7px 9px; min-width: 0; }
+.wk-stats .k { font-size: 11px; color: var(--muted); }
+.wk-stats .v { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-stats .s { font-size: 11px; color: var(--muted); }

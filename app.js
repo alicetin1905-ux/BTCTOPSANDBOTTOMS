@@ -167,7 +167,165 @@ async function livePrice() {
     $("#price").textContent = usd(p);
     $("#live-badge").textContent = "live"; $("#live-badge").classList.add("live");
     if (c != null) setChg(c, "24u");
+    if (S.weeks) { const w = S.weeks[S.weeks.length - 1]; w.c = p; w.h = Math.max(w.h, p); w.l = Math.min(w.l, p); addMAs(S.weeks); buildWeekly(); }
   } catch (e) { /* offline: dataprijs blijft staan */ }
+}
+
+/* ---------------------------------------------------------------- WEEKGRAFIEK */
+const WK_RANGES = { "6m": 26, "1j": 52, "2j": 104, "4j": 208, alles: 0 };
+const wkLayers = { ma50: true, ma200: true, lvl: true, ev: true };
+
+function weeklyCandles() {
+  const out = [];
+  let cur = null;
+  for (const [d, p] of S.prices) {
+    const ws = d - ((d + 3) % 7); // maandag (1-1-1970 was een donderdag)
+    if (!cur || cur.ws !== ws) {
+      const o = cur ? cur.c : p;
+      cur = { ws, o, h: Math.max(o, p), l: Math.min(o, p), c: p };
+      out.push(cur);
+    } else { cur.h = Math.max(cur.h, p); cur.l = Math.min(cur.l, p); cur.c = p; }
+  }
+  addMAs(out);
+  return out;
+}
+function addMAs(W) {
+  for (const k of [50, 200]) {
+    let sum = 0;
+    W.forEach((w, i) => { sum += w.c; if (i >= k) sum -= W[i - k].c; w["ma" + k] = i + 1 >= k ? sum / k : null; });
+  }
+}
+function wkTicks(axis) {
+  const a = new Date(axis.min), b = new Date(axis.max), out = [];
+  const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+  const step = months <= 8 ? 1 : months <= 15 ? 2 : months <= 40 ? 3 : months <= 150 ? 12 : 24;
+  for (let y = a.getUTCFullYear(); y <= b.getUTCFullYear(); y++) for (let m = 0; m < 12; m++) {
+    if (step >= 12 ? (m !== 0 || y % (step / 12) !== 0) : m % step !== 0) continue;
+    const v = Date.UTC(y, m, 1); if (v >= axis.min && v <= axis.max) out.push({ value: v });
+  }
+  axis.ticks = out;
+}
+const wkTickLabel = (v) => { const d = new Date(v); return d.getUTCMonth() === 0 ? String(d.getUTCFullYear()) : d.toLocaleDateString("nl-BE", { month: "short", timeZone: "UTC" }).replace(".", ""); };
+const wkDate = (w) => new Date(w.ws * DAY).toISOString().slice(0, 10);
+
+function buildWeekly() {
+  if (!S.weeks) S.weeks = weeklyCandles();
+  const W = S.weeks, s = S.summary, r = S.wkRange || "2j";
+  const vis = WK_RANGES[r] ? W.slice(-WK_RANGES[r]) : W;
+  const C = { pos: css("--pos"), neg: css("--neg"), neu: css("--neu"), ath: css("--ath"), atl: css("--atl"), hal: css("--halving"),
+    ma50: css("--ma50"), ma200: css("--ma200"), muted: css("--muted"), line: css("--line"), text: css("--text"), card: css("--card"), accent: css("--accent") };
+  const X = (w) => (w.ws + 3.5) * DAY;
+  const span = X(vis[vis.length - 1]) - X(vis[0]);
+  const xMin = X(vis[0]) - 5 * DAY, xMax = X(vis[vis.length - 1]) + Math.max(9 * DAY, span * 0.03);
+  const logY = vis.length > 120;
+
+  // y-bereik: kaarsen + zichtbare gemiddelden
+  let lo = Infinity, hi = 0;
+  for (const w of vis) {
+    lo = Math.min(lo, w.l); hi = Math.max(hi, w.h);
+    for (const k of ["ma50", "ma200"]) if (wkLayers[k] && w[k]) { lo = Math.min(lo, w[k]); hi = Math.max(hi, w[k]); }
+  }
+  const yMin = logY ? lo / 1.5 : Math.max(0, lo - (hi - lo) * 0.12), yMax = logY ? hi * 1.6 : hi + (hi - lo) * 0.1;
+
+  const data = (key) => vis.filter((w) => w[key]).map((w) => ({ x: X(w), y: w[key] }));
+  const datasets = [
+    { type: "bar", label: "wick", data: vis.map((w) => ({ x: X(w), y: [w.l, w.h] })), backgroundColor: vis.map((w) => (w.c >= w.o ? C.pos : C.neg)),
+      barThickness: 1, grouped: false, order: 3 },
+    { type: "bar", label: "week", data: vis.map((w) => ({ x: X(w), y: [Math.min(w.o, w.c), Math.max(w.o, w.c)], w })),
+      backgroundColor: vis.map((w) => (w.c >= w.o ? C.pos : C.neg)), barPercentage: 0.78, categoryPercentage: 1, minBarLength: 1.5, grouped: false, order: 2 },
+    { type: "line", label: "50W-gem.", data: data("ma50"), parsing: false, borderColor: C.ma50, borderWidth: 1.6, pointRadius: 0, hidden: !wkLayers.ma50, order: 1 },
+    { type: "line", label: "200W-gem.", data: data("ma200"), parsing: false, borderColor: C.ma200, borderWidth: 1.8, pointRadius: 0, hidden: !wkLayers.ma200, order: 1 },
+  ];
+
+  const ann = {};
+  const inX = (iso) => ms(iso) >= xMin && ms(iso) <= xMax;
+  const last = vis[vis.length - 1];
+  ann.now = { type: "line", yMin: last.c, yMax: last.c, borderColor: C.accent, borderWidth: 1, borderDash: [3, 3] };
+  // prijslabel op de y-as (zoals bij beursgrafieken), buiten het tekengebied
+  ann.nowLbl = { type: "label", xValue: xMax, yValue: last.c, position: { x: "start", y: "center" }, xAdjust: 1, content: usdK(last.c),
+    backgroundColor: C.accent, color: "#fff", font: { size: 10, weight: "bold" }, padding: { x: 4, y: 2 }, borderRadius: 4 };
+  if (wkLayers.lvl) {
+    const ath = s.now.ath;
+    if (ath.price <= yMax && ath.price >= yMin) ann.ath = { type: "line", yMin: ath.price, yMax: ath.price, borderColor: C.ath, borderWidth: 1, borderDash: [5, 4],
+      label: { display: true, content: "ATH " + usdK(ath.price), position: "start", backgroundColor: "transparent", color: C.ath, font: { size: 10, weight: "bold" }, yAdjust: -8, padding: 0 } };
+    s.aths.filter((a) => a.kind !== "secondary" && inX(a.date)).forEach((a, i) => {
+      ann["ap" + i] = { type: "point", xValue: ms(a.date), yValue: a.price * (logY ? 1.18 : 1) + (logY ? 0 : (yMax - yMin) * 0.035), pointStyle: "triangle", radius: 5, backgroundColor: C.ath, borderWidth: 0 };
+    });
+    s.aths.filter((a) => a.kind === "secondary" && inX(a.date)).forEach((a, i) => {
+      ann["as" + i] = { type: "point", xValue: ms(a.date), yValue: a.price * (logY ? 1.15 : 1) + (logY ? 0 : (yMax - yMin) * 0.03), pointStyle: "triangle", radius: 3.5, backgroundColor: C.ath, borderWidth: 0 };
+    });
+    s.cycle_bottoms.filter((b) => inX(b.date)).forEach((b, i) => {
+      const nearEnd = ms(b.date) > xMax - (xMax - xMin) * 0.12;
+      ann["b" + i] = { type: "label", xValue: ms(b.date), yValue: b.price, yAdjust: 14, xAdjust: nearEnd ? -30 : 0, content: "▼ " + usdK(b.price) + (b.confirmed ? "" : "?"), color: C.atl, font: { size: 10, weight: "bold" } };
+    });
+    s.halvings.forEach((h) => {
+      if (inX(h.date)) ann["h" + h.n] = { type: "line", xMin: ms(h.date), xMax: ms(h.date), borderColor: C.hal, borderWidth: 1.5, borderDash: h.estimated ? [4, 3] : [],
+        label: { display: true, content: "H" + h.n, position: "end", backgroundColor: C.hal, color: "#fff", font: { size: 9, weight: "bold" }, padding: 2, borderRadius: 3 } };
+      const pre = h.points.before.date;
+      if (h.estimated && inX(pre)) ann["pre" + h.n] = { type: "line", xMin: ms(pre), xMax: ms(pre), borderColor: C.hal, borderWidth: 1, borderDash: [2, 3],
+        label: { display: true, content: "−500d H" + h.n, position: "end", xAdjust: -22, backgroundColor: "transparent", color: C.hal, font: { size: 9, weight: "bold" }, padding: 0 } };
+    });
+  }
+  if (wkLayers.ev) S.events.filter((e) => e.price && inX(e.date)).forEach((e, i) => {
+    ann["e" + i] = { type: "point", xValue: ms(e.date), yValue: (c) => c.chart.scales.y.min, yAdjust: -6, radius: 4.5, borderWidth: 1.5, borderColor: C.card,
+      backgroundColor: ({ pos: C.pos, neg: C.neg }[e.type] || C.neu), click: () => { showWkEvent(e); return true; } };
+  });
+
+  S.charts.weekly?.destroy();
+  S.charts.weekly = new Chart($("#weekly"), {
+    data: { datasets },
+    options: {
+      animation: false, maintainAspectRatio: false, responsive: true,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      layout: { padding: { top: 6, right: 2 } },
+      scales: {
+        x: { type: "linear", offset: false, min: xMin, max: xMax, afterBuildTicks: wkTicks, ticks: { callback: wkTickLabel, color: C.muted, maxRotation: 0, font: { size: 10 } }, grid: { color: C.line } },
+        y: { type: logY ? "logarithmic" : "linear", min: yMin, max: yMax, position: "right", grace: 0,
+          afterBuildTicks: logY ? logTicks : undefined,
+          ticks: { callback: tickLabel, color: C.muted, font: { size: 10 }, maxTicksLimit: 7 }, grid: { color: C.line } },
+      },
+      plugins: {
+        legend: { display: false },
+        annotation: { clip: false, annotations: ann },
+        zoom: { pan: { enabled: false }, zoom: { pinch: { enabled: false }, wheel: { enabled: false } } },
+        tooltip: { enabled: false },
+      },
+      onClick: (e, els, chart) => wkPick(e, chart),
+      onHover: (e, els, chart) => { if (e.native && e.native.pointerType === "mouse") wkPick(e, chart); },
+    },
+  });
+  renderWkStats();
+  if (!S.wkPicked) showWk(last);
+}
+
+function wkPick(e, chart) {
+  const hit = chart.getElementsAtEventForMode(e, "nearest", { intersect: false, axis: "x" }, false).find((h) => h.datasetIndex === 1);
+  if (hit) { S.wkPicked = true; showWk(chart.data.datasets[1].data[hit.index].w); }
+}
+function showWk(w) {
+  const i = S.weeks.indexOf(w), prev = S.weeks[i - 1], ch = prev ? (w.c / prev.c - 1) * 100 : null;
+  const cur = i === S.weeks.length - 1;
+  $("#wk-info").innerHTML = `<b>Week van ${dt(wkDate(w))}</b>${cur ? " (lopend)" : ""} · <span class="${cls(ch)}"><b>${pct1(ch)}</b></span><br>
+    Open ${usd(w.o)} · Hoog ${usd(w.h)} · Laag ${usd(w.l)} · Slot ${usd(w.c)}` +
+    (w.ma50 ? ` · <span style="color:var(--ma50)">50W ${usdK(w.ma50)}</span>` : "") + (w.ma200 ? ` · <span style="color:var(--ma200)">200W ${usdK(w.ma200)}</span>` : "");
+}
+function showWkEvent(e) {
+  S.wkPicked = true;
+  const col = { pos: "var(--pos)", neg: "var(--neg)" }[e.type] || "var(--neu)";
+  $("#wk-info").innerHTML = `<b style="color:${col}">${e.type === "pos" ? "▲" : e.type === "neg" ? "▼" : "●"} ${esc(e.title)}</b> · ${dt(e.date)} · ${usd(e.price)}` +
+    (e.change_30d != null ? ` · 30d <span class="${cls(e.change_30d)}">${pct(e.change_30d)}</span>` : "") + `<br>${esc(e.text)}`;
+}
+function renderWkStats() {
+  const W = S.weeks, w = W[W.length - 1], p = W[W.length - 2];
+  const streak = (() => { let n = 0; const dir = Math.sign(w.c - p.c); for (let i = W.length - 1; i > 0 && Math.sign(W[i].c - W[i - 1].c) === dir; i--) n++; return dir * n; })();
+  const rel = (m) => (m ? (w.c / m - 1) * 100 : null);
+  const items = [
+    ["Deze week (lopend)", pct1((w.c / p.c - 1) * 100), `${usdK(p.c)} → ${usdK(w.c)}`, cls(w.c - p.c)],
+    ["Reeks", `${Math.abs(streak)} ${Math.abs(streak) === 1 ? "week" : "weken"} ${streak >= 0 ? "▲" : "▼"}`, "op rij hoger/lager", streak >= 0 ? "up" : "down"],
+    ["t.o.v. 50W-gem.", pct(rel(w.ma50)), w.ma50 ? usd(w.ma50) : "–", cls(rel(w.ma50))],
+    ["t.o.v. 200W-gem.", pct(rel(w.ma200)), (w.ma200 ? usd(w.ma200) : "–") + " · bodems raakten dit vaak", cls(rel(w.ma200))],
+  ];
+  $("#wk-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
 }
 
 /* ---------------------------------------------------------------- GRAFIEK */
@@ -437,13 +595,24 @@ function wire() {
     for (const k in anns) if (anns[k]._layer === l) anns[k].display = layerOn[l];
     ch.update("none");
   });
+  $("#wk-ranges").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    S.wkRange = b.dataset.r; S.wkPicked = false;
+    document.querySelectorAll("#wk-ranges button").forEach((x) => x.classList.toggle("on", x === b));
+    buildWeekly();
+  });
+  $("#wk-layers").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const l = b.dataset.l; wkLayers[l] = !wkLayers[l]; b.classList.toggle("on", wkLayers[l]);
+    buildWeekly();
+  });
   $("#ev-filter").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     document.querySelectorAll("#ev-filter button").forEach((x) => x.classList.toggle("on", x === b));
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); if (S.charts.main) buildMain(); if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) buildMain(); if (S.charts.overlay) buildOverlay();
   });
 }
 
@@ -452,7 +621,7 @@ function wire() {
   try { await load(); }
   catch (e) { $("#updated").textContent = "kon data niet laden"; $("#tab-nu").insertAdjacentHTML("afterbegin", `<div class="card">Kon de data niet laden (${esc(e.message)}). Draai eerst <code>python3 update.py</code>.</div>`); return; }
   if (window.Chart && window.ChartZoom) Chart.register(window.ChartZoom);
-  renderNow(); renderHalvingCards(); renderTimeline(); renderLog();
+  renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
   let t = "nu"; try { t = localStorage.getItem("btc-tab") || "nu"; } catch (e) {}
   showTab(t);
   livePrice();
