@@ -751,7 +751,7 @@
     const fire = pos || ok, side = pos ? pos.side : d && d.act;
     wire("hp", off || !fire ? "off" : side === "LONG" ? "p" : "n", 70);
     // positie
-    if (pos) tile("bt-pos", "POSITIE", `${pos.side === "LONG" ? "▲" : "▼"} ${pos.side} ${pos.lev}×`, `${sg(u)} USDT`, sideCls(pos.side) + (u >= 0 ? " win" : " loss"));
+    if (pos) tile("bt-pos", "POSITIE", `${pos.side} ${pos.lev}×`, `${sg(u)} USDT`, sideCls(pos.side) + (u >= 0 ? " win" : " loss"));
     else tile("bt-pos", "POSITIE", "geen", s.paused ? "gepauzeerd" : d && d.reg && !d.enter ? "wacht op agents" : "—", "z");
     wire("pb", pos && !off ? (u >= 0 ? "p" : "n") : "off", pos ? Math.min(100, (Math.abs(u) / pos.margin) * 300) : 0);
     // balans
