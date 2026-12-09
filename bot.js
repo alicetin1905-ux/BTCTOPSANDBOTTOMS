@@ -1,8 +1,8 @@
 /* Paper Trade Bot — volledig gesimuleerd in de browser. Er worden GEEN echte orders geplaatst.
  *
- * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 2-uurskaart (EMA20 vs EMA50 met 0,3% marge, op de laatst
- * afgesloten 2u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
- * meeschuivende stop op 4× de 2u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
+ * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 1-uurskaart (EMA20 vs EMA50 met 0,15% marge, op de laatst
+ * afgesloten 1u-kaars); de agents rekenen op 30m-kaarsen. LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
+ * meeschuivende stop op 5× de 1u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
  * de positie dicht. 10× hefboom, grootte zo dat een stop 5% van de balans kost.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents bepalen mee of er ingestapt wordt: alleen als hun totaalscore in de richting van de schakelaar wijst
@@ -24,7 +24,8 @@
  */
 "use strict";
 (function () {
-  const TF = 60, TFMS = TF * 60000, KEY = "btc-paperbot-v3";
+  const TF = 30, TFMS = TF * 60000, KEY = "btc-paperbot-v3"; // 30m-kaarsen: de agents beslissen elk half uur
+  const DAYN = Math.round(864e5 / TFMS), hrs = (n) => String((n * TF) / 60).replace(".", ",") + "u"; // kaarsen per dag; n kaarsen als uren
   const START_BAL = 1000, RISK = 0.05, FEE = 0.00055, MM = 0.005, WARMUP = 300;
   // Orders: instap met een limietorder (maker-fee) op een pullback van PULL × ATR onder (long) / boven (short) de slotkoers,
   // TTL uur geldig. TP1/TP2 zijn ook limietorders (maker). Stops blijven stop-market (taker). PULL < 0 = market-instap.
@@ -36,14 +37,16 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 2, margin: 0.003, mult: 4, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 2u-kaart, 0,3% drempel, stop 4× ATR, 10× hefboom; grootte puur uit 5% risico
+  const SWITCH = { on: true, hours: 1, margin: 0.0015, mult: 5, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 1u-kaart, 0,15% drempel, stop 5× ATR; agents op 30m-kaarsen, 10× hefboom; grootte puur uit 5% risico
   // Getest (sept 2020 – dec 2026): 12u/1%/2,5× +144% (daling 41%); 6u/0,5%/3× +217% (daling 46%, ~65 trades/jaar, sinds 2023 +188% vs +50%).
   // Let op: 6u is gevoeliger voor de instellingen (0,7% drempel: +50%; stop 2,5×: +88%).
-  // 2u/0,3%/4× (actief, keuze van de gebruiker): +77%, daling 65%, ~150 trades/jaar; 2u met stop 3× verliest (−29% tot −55%).
+  // 2u/0,3%/4× (1u-agents): +77%, daling 65%, ~150 trades/jaar; 2u met stop 3× verliest (−29% tot −55%).
+  // 1u-trend + 30m-agents (actief), raster stop 2–8× × drempel 0–2%: beste 5×/0,15% +333% (daling 61%, ~295 trades/jaar);
+  //   buren 4,5×/0,15% +367%, 5×/0,2% +339%, 6×/0,15% +240%; stop 3× verliest overal (3×/0,5%: −95%); rustiger: 6×/1,25% +100% (daling 37%).
   const SWH = SWITCH.hours + "u", SWM = String(SWITCH.margin * 100).replace(".", ",") + "%";
   // agT: instap alleen als de agents-score in de richting van de schakelaar minstens agT is (null = agents beslissen niet mee);
   // agN: en minstens agN agents in die richting. Sluiten gebeurt altijd door stop of schakelaar.
-  // schakelaar-kaarsen (SWITCH.hours) uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
+  // schakelaar-kaarsen (SWITCH.hours) uit de basiskaarsen (TF); per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
   function switchBars(C) {
     const P = SWITCH.hours * 36e5, bars = [], idx = new Map();
     for (const k of C) { const t = Math.floor(k.t / P) * P, j = idx.get(t);
@@ -74,7 +77,7 @@
   const fresh = () => ({ v: 1, bal: START_BAL, pos: null, trades: [], eq: [], lastTs: 0, paused: false, start: Date.now(), peak: START_BAL, maxDD: 0, lastDec: null, log: [], cool: null });
   function load() { try { B.st = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { B.st = fresh(); } }
   function save() { if (B.remote) return; try { localStorage.setItem(KEY, JSON.stringify(B.st)); } catch (e) {} }
-  // De bot draait elk uur op de server (GitHub Actions, server/run.js); de app toont die status. Lukt dat niet (nog geen run), dan rekent de app zelf.
+  // De bot draait elk half uur op de server (GitHub Actions, server/run.js); de app toont die status. Lukt dat niet (nog geen run), dan rekent de app zelf.
   const REMOTE = "https://raw.githubusercontent.com/alicetin1905-ux/BTCTOPSANDBOTTOMS/bot-state/bot.json", RKEY = "btc-paperbot-remote";
   function useRemote(st, cached) {
     if (!st || !st.bal || !Array.isArray(st.trades)) return false;
@@ -124,7 +127,7 @@
   async function fetchOI(fromTs) {
     let cursor = "";
     for (let n = 0; n < 16; n++) {
-      const j = await getJ(`${API}open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
+      const j = await getJ(`${API}open-interest?category=linear&symbol=BTCUSDT&intervalTime=${TF === 30 ? "30min" : "1h"}&limit=200${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
       const L = (j.result && j.result.list) || [];
       for (const x of L) B.oi.set(+x.timestamp, +x.openInterest);
       cursor = j.result && j.result.nextPageCursor;
@@ -245,9 +248,9 @@
     const ob = I.obv[i] > I.obvE[i]; s += ob ? 25 : -25; r.push(`OBV ${ob ? "boven" : "onder"} gemiddelde`);
     const rv = I.v[i] / I.vS[i];
     if (rv > 1.8) { const d = Math.sign(C[i].c - C[i].o); s += d * 25; r.push(`volumepiek ${rv.toFixed(1).replace(".", ",")}× (${d > 0 ? "kopers" : "verkopers"})`); }
-    const dv = (I.c[i] / I.vwap[i] - 1) * 100; s += clip(dv * 25, 25); r.push(`${dv >= 0 ? "boven" : "onder"} 4d-VWAP (${sg(dv)}%)`);
+    const dv = (I.c[i] / I.vwap[i] - 1) * 100; s += clip(dv * 25, 25); r.push(`${dv >= 0 ? "boven" : "onder"} ${String(96 / DAYN).replace(".", ",")}d-VWAP (${sg(dv)}%)`);
     let num = 0, den = 0; for (let k = i - 11; k <= i; k++) { num += I.v[k] * Math.sign(C[k].c - C[k].o); den += I.v[k]; }
-    const delta = den ? num / den : 0; s += delta * 25; r.push(`delta 12u ${sg(delta * 100, 0)}%`);
+    const delta = den ? num / den : 0; s += delta * 25; r.push(`delta ${hrs(12)} ${sg(delta * 100, 0)}%`);
     return { s: Math.round(clip(s)), r };
   }
   const TIERS = [[10, 0.3], [25, 0.3], [50, 0.25], [100, 0.15]];
@@ -312,7 +315,7 @@
       const dOI = (a / b - 1) * 100, dP = (C[i].c / C[i - 16].c - 1) * 100, m = Math.min(1, Math.abs(dOI));
       const [k, txt] = dP >= 0 ? (dOI >= 0 ? [30, "prijs ↑ + OI ↑ = nieuwe longs"] : [10, "prijs ↑ + OI ↓ = shorts sluiten"])
         : dOI >= 0 ? [-30, "prijs ↓ + OI ↑ = nieuwe shorts"] : [-10, "prijs ↓ + OI ↓ = longs sluiten"];
-      s += k * (0.4 + 0.6 * m); r.push(`${txt} (OI 16u ${sg(dOI)}%)`);
+      s += k * (0.4 + 0.6 * m); r.push(`${txt} (OI ${hrs(16)} ${sg(dOI)}%)`);
     }
     return { s: Math.round(clip(s * 1.6)), r };
   }
@@ -489,7 +492,7 @@
     const viewOnly = !!B.remote;
     try { // verloop van elke agent over de laatste 24 uur (voor de grafiekjes op het schakelbord)
       const H = { trend: [], mom: [], vol: [], liq: [], fund: [] };
-      for (let i = Math.max(WARMUP, C.length - 24); i < C.length; i++) { H.trend.push(agTrend(I, i).s); H.mom.push(agMom(I, i).s); H.vol.push(agVol(I, C, i).s); H.liq.push(agLiq(C, i, false).s); H.fund.push(agFund(C, i, false).s); }
+      for (let i = Math.max(WARMUP, C.length - DAYN); i < C.length; i++) { H.trend.push(agTrend(I, i).s); H.mom.push(agMom(I, i).s); H.vol.push(agVol(I, C, i).s); H.liq.push(agLiq(C, i, false).s); H.fund.push(agFund(C, i, false).s); }
       B.agH = H;
     } catch (e) { B.agH = null; }
     if (viewOnly) return; // de server beslist; de app gebruikt de kaarsen alleen voor de weergave
@@ -519,7 +522,7 @@
     if (B.busy) return; B.busy = true;
     try {
       const now = Date.now(), from = (B.st.lastTs || now) - (WARMUP + 120) * TFMS;
-      // ≥ ~120 dagen 1u-kaarsen, zodat de EMA50 op de schakelaar-kaart goed ingelopen is
+      // genoeg basiskaarsen, zodat de EMA50 op de schakelaar-kaart goed ingelopen is
       let C;
       try {
         [C] = await Promise.all([fetchKlines(Math.min(from, now - 2900 * TFMS)), fetchOI(from).catch(() => {}), fetchFunding().catch(() => {}), fetchFundV().catch(() => {}), fetchTicker().catch(() => {})]);
@@ -581,7 +584,7 @@
     return { n: T.length, wr: T.length ? (wins.length / T.length) * 100 : null, pf: gl ? gp / gl : gp ? Infinity : null, avgR: T.length ? T.reduce((a, t) => a + t.R, 0) / T.length : null };
   }
   const tm = (t) => new Date(t).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
-  const srvNext = () => { const n = B.st && B.st.srv && B.st.srv.next; return n && n > Date.now() - 20 * 60e3 ? n : Math.ceil(Date.now() / 36e5) * 36e5 + 6 * 60e3; };
+  const srvNext = () => { const n = B.st && B.st.srv && B.st.srv.next; return n && n > Date.now() - 20 * 60e3 ? n : Math.ceil(Date.now() / TFMS) * TFMS + 6 * 60e3; };
   const swHours = () => { const d = new Date(); return Array.from({ length: 24 / SWITCH.hours }, (_, i) => i * SWITCH.hours).map((h) => tm(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h))).join(" en "); };
   const sideCls = (a) => (a === "LONG" ? "l" : a === "SHORT" ? "s" : "w");
   // één zin: wat doet de bot nu?
@@ -685,7 +688,7 @@
       : wish ? { c: "x", t: `🔒 wil ${wish} · trend ${regTxt(d.reg)}` } : { c: "w", t: "geen trade" };
     const flow = out.c === "l" || out.c === "s";
     const outPulse = flow ? [0, 1].map((j) => `<circle class="pl ${out.c === "l" ? "p" : "n"}" r="3.5"><animateMotion dur="1.4s" begin="-${j * 0.7}s" repeatCount="indefinite" path="M170 197 L170 226"/></circle>`).join("") : "";
-    return `<div class="tile-h"><span class="tnum">2</span><div><b>Bevestiging</b><div class="s">Hoofdagent + 5 subagents · elk uur nieuwe data</div></div>
+    return `<div class="tile-h"><span class="tnum">2</span><div><b>Bevestiging</b><div class="s">Hoofdagent + 5 subagents · elk ${TF === 30 ? "half uur" : "uur"} nieuwe data</div></div>
         <span class="tstate ${ok || pos ? sideCls(pos ? pos.side : d.act) : "w"}"><i class="ldot"></i>${pos ? "in trade" : !d.reg ? "n.v.t." : ok ? "akkoord" : "wacht"}</span></div>
       <svg viewBox="0 0 340 262" class="ntsvg" id="bot-net">
         <defs><radialGradient id="hubg"><stop offset="0" class="hg0"/><stop offset="1" class="hg1"/></radialGradient></defs>
@@ -818,7 +821,7 @@
     boardInit(); if (!$b("bt-src")) return;
     const s = B.st, off = !!B.err;
     // bron: prijs + 24u-grafiekje
-    const C = B.C, h24 = C.length ? C.slice(-24).map((k) => k.c) : [];
+    const C = B.C, h24 = C.length ? C.slice(-DAYN).map((k) => k.c) : [];
     if (p && h24.length) h24.push(p);
     const chg = h24.length > 1 ? (h24[h24.length - 1] / h24[0] - 1) * 100 : null;
     tile("bt-src", off ? "BYBIT · OFFLINE" : "BYBIT · LIVE", p ? fp(p) : "…", off ? "nieuwe poging " + tm(B.next || Date.now()) : chg != null ? `${sg(chg)}% in 24u` : "BTCUSDT.P", off ? "x" : "a");
@@ -859,7 +862,7 @@
     wire("pb", pos && !off ? (u >= 0 ? "p" : "n") : "off", pos ? Math.min(100, (Math.abs(u) / pos.margin) * 300) : 0, 3);
     // balans + verloop
     tile("bt-bal", "BALANS", usdt(e).replace(" USDT", ""), `${sg(ret)}% · USDT`, ret >= 0 ? "p" : "n");
-    const E = s.eq.slice(-168), st = Math.max(1, Math.floor(E.length / 50)), ev = E.filter((x, i) => i % st === 0 || i === E.length - 1).map((x) => x[1]);
+    const E = s.eq.slice(-7 * DAYN), st = Math.max(1, Math.floor(E.length / 50)), ev = E.filter((x, i) => i % st === 0 || i === E.length - 1).map((x) => x[1]);
     if (ev.length) ev.push(e); extra("bt-bal", spark(ev));
     const hEl = $b("bt-hint"), ht = off ? `⚠️ ${B.err}` : B.open ? "Tik op een tegel voor de details · titel = sluiten" : "Tik op een tegel voor de details ▾";
     if (hEl.textContent !== ht) hEl.textContent = ht;
@@ -899,7 +902,7 @@
     $b("bot-status").textContent = B.remote ? (late ? "server traag" : "server " + tm(s.srv ? s.srv.ran : Date.now())) : B.err ? "offline" : s.paused ? "pauze" : B.busy ? "analyseert…" : "actief";
     $b("bot-status").className = "badge" + (B.remote ? (late ? "" : " live") : !B.err && !s.paused ? " live" : "");
     const sub = $b("bot-sub");
-    if (sub) sub.innerHTML = B.remote ? `Draait elk uur op de server (GitHub), ook als de app dicht is · laatste run ${s.srv ? hm(s.srv.ran) : "–"} · volgende ~${tm(srvNext())} · koersdata OKX BTC-USDT-perp${B.rErr ? ` · <span class="down">server-status niet bijgewerkt (${B.rErr})</span>` : ""}<br>Papiergeld · er worden geen echte orders geplaatst`
+    if (sub) sub.innerHTML = B.remote ? `Draait elk ${TF === 30 ? "half uur" : "uur"} op de server (GitHub), ook als de app dicht is · laatste run ${s.srv ? hm(s.srv.ran) : "–"} · volgende ~${tm(srvNext())} · koersdata OKX BTC-USDT-perp${B.rErr ? ` · <span class="down">server-status niet bijgewerkt (${B.rErr})</span>` : ""}<br>Papiergeld · er worden geen echte orders geplaatst`
       : "Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst · draait in de app (de server heeft nog niet gedraaid)";
     const btns = document.querySelector("#bot .bot-btns"); if (btns) btns.hidden = !!B.remote;
     const nl = nowLine(s, d, u);
@@ -1003,7 +1006,7 @@
     });
   }
 
-  window.BOTCORE = { B, fresh, processCandles, VENUES }; // voor de server (server/run.js): dezelfde regels, elk uur via GitHub Actions
+  window.BOTCORE = { B, fresh, processCandles, VENUES, TF }; // voor de server (server/run.js): dezelfde regels, elk half uur via GitHub Actions
   window.BOT = {
     start() {
       try { localStorage.removeItem("btc-paperbot-v1"); } catch (e) {} // oude versie (15m-regels)

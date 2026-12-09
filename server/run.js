@@ -1,4 +1,4 @@
-// Paper bot op de server: elk uur via GitHub Actions (.github/workflows/paperbot.yml).
+// Paper bot op de server: elk half uur via GitHub Actions (.github/workflows/paperbot.yml).
 // Gebruikt exact dezelfde regels als de app (bot.js). Bybit en Binance blokkeren de servers van GitHub,
 // daarom komt de data hier van OKX (BTC-USDT-SWAP, hetzelfde soort USDT-perpcontract).
 // Gebruik: node server/run.js <status.json>   (bestand wordt bijgewerkt; NTFY_TOPIC = meldingen)
@@ -16,20 +16,21 @@ async function okx(p, tries = 4) {
     } catch (e) { if (k >= tries) throw e; await wait(1500 * k); }
   }
 }
-async function candles(n) { // gesloten 1u-kaarsen, oudste eerst
+let BAR = "30m", OIP = "30m"; // wordt gezet uit bot.js (TF)
+async function candles(n) { // gesloten basiskaarsen (30m), oudste eerst
   const out = new Map(); let after = "";
   for (let p = 0; p < Math.ceil(n / 100) + 1 && out.size < n; p++) {
-    const L = await okx(`/market/history-candles?instId=${INST}&bar=1H&limit=100${after ? "&after=" + after : ""}`);
+    const L = await okx(`/market/history-candles?instId=${INST}&bar=${BAR}&limit=100${after ? "&after=" + after : ""}`);
     if (!L.length) break;
     for (const r of L) if (r[8] === "1") out.set(+r[0], { t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[6] });
     after = L[L.length - 1][0]; await wait(150);
   }
   return [...out.values()].sort((a, b) => a.t - b.t);
 }
-async function openInterest(fromTs) { // OI in BTC per uur
+async function openInterest(fromTs) { // OI in BTC per basiskaars
   const m = new Map(); let end = "";
   for (let p = 0; p < 12; p++) {
-    const L = await okx(`/rubik/stat/contracts/open-interest-history?instId=${INST}&period=1H&limit=100${end ? "&end=" + end : ""}`);
+    const L = await okx(`/rubik/stat/contracts/open-interest-history?instId=${INST}&period=${OIP}&limit=100${end ? "&end=" + end : ""}`);
     if (!L.length) break;
     for (const r of L) m.set(+r[0], +r[2]);
     const oldest = +L[L.length - 1][0]; if (oldest <= fromTs) break;
@@ -49,12 +50,13 @@ async function ntfy(title, body, tags) {
   new Function("window", "document", "localStorage", fs.readFileSync(path.join(__dirname, "..", "bot.js"), "utf8"))(window, document, localStorage);
   const K = window.BOTCORE, B = K.B;
   K.VENUES.bybit = "OKX USDT"; // funding komt hier van OKX
+  const TFMS = K.TF * 60e3; BAR = OIP = K.TF === 60 ? "1H" : K.TF + "m";
 
   let st = null; try { st = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch (e) {}
   if (!st || !st.bal) { st = K.fresh(); console.log("Nieuwe bot met 1.000 USDT"); }
   const before = { pos: st.pos ? st.pos.t : null, tr: st.trades[0] ? st.trades[0].t1 : null, reg: st.lastDec ? st.lastDec.reg : null };
 
-  const now = Date.now(), from = (st.lastTs || now) - 420 * H;
+  const now = Date.now(), from = (st.lastTs || now) - 420 * TFMS;
   const [C, oi, fh, fr] = await Promise.all([
     candles(2950), openInterest(from).catch((e) => { console.log("OI mislukt:", e.message); return new Map(); }),
     okx(`/public/funding-rate-history?instId=${INST}&limit=100`).catch(() => []), okx(`/public/funding-rate?instId=${INST}`).catch(() => [])]);
@@ -66,7 +68,7 @@ async function ntfy(title, body, tags) {
   K.processCandles();
   st = B.st;
   st.src = "okx";
-  st.srv = { ran: Date.now(), last: C[C.length - 1].t, next: Math.ceil((Date.now() + 60e3) / H) * H + 6 * 60e3 };
+  st.srv = { ran: Date.now(), last: C[C.length - 1].t, next: Math.ceil((Date.now() + 60e3) / TFMS) * TFMS + 6 * 60e3 };
   fs.writeFileSync(FILE, JSON.stringify(st));
 
   // meldingen
@@ -74,6 +76,6 @@ async function ntfy(title, body, tags) {
   const sg = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2).replace(".", ",");
   if (last && last.t1 !== before.tr) await ntfy(`Paper bot: ${last.side} gesloten ${sg(last.pnl)} USDT`, `${last.how} · ${fp(last.entry)} → ${fp(last.exit)} · balans ${st.bal.toFixed(2).replace(".", ",")} USDT`, last.pnl >= 0 ? "white_check_mark" : "x");
   if (pos && pos.t !== before.pos) await ntfy(`Paper bot: ${pos.side} ${pos.lev}× geopend @ ${fp(pos.entry)}`, `Stop ${fp(pos.sl)} · marge ${pos.margin.toFixed(2).replace(".", ",")} USDT`, pos.side === "LONG" ? "chart_with_upwards_trend" : "chart_with_downwards_trend");
-  if (d && before.reg != null && d.reg !== before.reg) await ntfy(`Paper bot: trend (2u-kaart) naar ${d.act}`, d.why, "arrows_counterclockwise");
+  if (d && before.reg != null && d.reg !== before.reg) await ntfy(`Paper bot: trend (1u-kaart) naar ${d.act}`, d.why, "arrows_counterclockwise");
   console.log(`OK · ${C.length} kaarsen tot ${new Date(C[C.length - 1].t).toISOString()} · balans ${st.bal.toFixed(2)} · ${pos ? pos.side + " " + pos.lev + "× @ " + pos.entry : "geen positie"} · ${d ? d.act + " " + d.comp : ""}`);
 })().catch((e) => { console.error("Fout:", e.stack || e); process.exit(1); });

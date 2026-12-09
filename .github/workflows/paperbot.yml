@@ -1,11 +1,11 @@
-# Paper bot op de server: elk uur (3 minuten na het uur) de nieuwe 1u-kaarsen verwerken met dezelfde regels als de app.
+# Paper bot op de server: elk half uur (3 en 33 minuten na het uur) de nieuwe 30m-kaarsen verwerken met dezelfde regels als de app.
 # De status staat als één bestand (bot.json) op de branch "bot-state"; de app leest die. Meldingen via ntfy (geheim NTFY_TOPIC).
-# GitHub start geplande runs soms een paar minuten later; de bot speelt gemiste uren altijd na, dus er gaat niets verloren.
-name: Paper bot (elk uur)
+# GitHub start geplande runs soms een paar minuten later; de bot speelt gemiste kaarsen altijd na, dus er gaat niets verloren.
+name: Paper bot (elk half uur)
 
 on:
   schedule:
-    - cron: "3 * * * *"
+    - cron: "3,33 * * * *"
   workflow_dispatch: {}
 
 permissions:
