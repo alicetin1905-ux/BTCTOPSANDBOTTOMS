@@ -288,6 +288,8 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .bt.x { border-color: var(--neg); } .bt.x .btk { color: var(--neg); }
 .bt.win .bts { color: var(--pos); } .bt.loss .bts { color: var(--neg); }
 .bt.hub.l, .bt.hub.s { animation: hubb 2s ease-in-out infinite; }
+.bt.blk { border-style: dashed; box-shadow: 0 0 8px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.4); }
+.bt.blk.p { box-shadow: 0 0 9px rgba(61,220,132,.16), 0 2px 6px rgba(0,0,0,.4); } .bt.blk.n { box-shadow: 0 0 9px rgba(255,92,92,.16), 0 2px 6px rgba(0,0,0,.4); }
 @keyframes hubb { 50% { transform: scale(1.04); } }
 .bt.src::before { content: ""; position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--pos); box-shadow: 0 0 6px var(--pos); animation: ldot 1.6s ease-in-out infinite; }
 .bt.src.x::before { background: var(--neg); box-shadow: none; animation: none; }

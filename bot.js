@@ -680,8 +680,9 @@
       return `<g class="nn ${c}${B.nSel === k ? " sel" : ""}" data-k="${k}" tabindex="0" role="button" aria-label="${NAMES[k]} ${v}"><circle cx="${x}" cy="${y}" r="24"/>
         <text x="${x}" y="${y + 5}" class="nv">${v > 0 ? "+" : ""}${v}</text><text x="${x}" y="${y + 38}" class="nl">${SHORTN[k]}</text><text x="${x}" y="${y + 50}" class="nw">${Math.round(W[k] * 100)}%</text></g>`; }).join("");
     const cmp = d.comp, hc = sgn(cmp), C = 2 * Math.PI * 47, arc = (Math.min(Math.abs(cmp), 100) / 100) * C;
-    const ok = !!(d.reg && d.enter), out = pos ? { c: sideCls(pos.side), t: `${pos.side} loopt` } : !d.reg ? { c: "w", t: "geen trade (WAIT)" }
-      : ok ? { c: sideCls(d.act), t: `✓ ${d.act} bevestigd` } : { c: "x", t: `✗ nog geen ${d.act}` };
+    const ok = !!(d.reg && d.enter), wish = !d.comp ? null : d.comp > 0 ? "LONG" : "SHORT";
+    const out = pos ? { c: sideCls(pos.side), t: `${pos.side} loopt` } : ok ? { c: sideCls(d.act), t: `✓ ${d.act} bevestigd` }
+      : wish ? { c: "x", t: `🔒 wil ${wish} · trend ${regTxt(d.reg)}` } : { c: "w", t: "geen trade" };
     const flow = out.c === "l" || out.c === "s";
     const outPulse = flow ? [0, 1].map((j) => `<circle class="pl ${out.c === "l" ? "p" : "n"}" r="3.5"><animateMotion dur="1.4s" begin="-${j * 0.7}s" repeatCount="indefinite" path="M170 197 L170 226"/></circle>`).join("") : "";
     return `<div class="tile-h"><span class="tnum">2</span><div><b>Bevestiging</b><div class="s">Hoofdagent + 5 subagents · elk uur nieuwe data</div></div>
@@ -697,7 +698,7 @@
         <text x="170" y="134" class="hk">HOOFDAGENT</text><text x="170" y="160" class="hv ${hc}">${cmp > 0 ? "+" : ""}${cmp}</text>
         <text x="170" y="176" class="hs">${d.reg ? `${d.nDir}/5 richting ${d.act}` : "totaalscore"}</text>
         ${nodes}
-        <g class="nout ${out.c}"><rect x="96" y="227" width="148" height="28" rx="14"/><text x="170" y="245.5">${out.t}</text></g>
+        <g class="nout ${out.c}"><rect x="70" y="227" width="200" height="28" rx="14"/><text x="170" y="245.5">${out.t}</text></g>
       </svg>
       <div class="nsel" id="bot-nsel"></div>
       <div class="s">${pos ? "De positie loopt; de agents tellen pas weer bij de volgende instap. " : d.reg ? `Nodig om ${d.act} te openen: totaalscore ${d.reg > 0 ? "0 of hoger" : "0 of lager"}. ` : ""}Groene pulsen = koopdruk, rode = verkoopdruk; hoe sneller en voller, hoe sterker het signaal. Tik op een agent voor de details.</div>
@@ -840,8 +841,11 @@
     if (d) B.lastReg = reg;
     wire("ssw", off ? "off" : "a", 40); wire("swh", off || !d ? "off" : reg > 0 ? "p" : reg < 0 ? "n" : "z", d && d.sp != null ? Math.abs(d.sp) * 1500 : 0, 3);
     // hoofdagent
-    const ok = d && d.reg && d.enter, hs = !d ? "" : pos ? "in trade" : !d.reg ? "WAIT" : ok ? "akkoord ✓" : "wacht";
-    tile("bt-hub", "HOOFDAGENT", d ? fmtS(d.comp) : "…", hs, !d ? "z" : pos ? sideCls(pos.side) : ok ? sideCls(d.act) : "z");
+    // kleur = wat de hoofdagent zelf zou doen (score > 0 → LONG, < 0 → SHORT); gestippeld met slotje = de trendfilter laat het (nog) niet toe
+    const ok = d && d.reg && d.enter, wish = !d || !d.comp ? null : d.comp > 0 ? "LONG" : "SHORT";
+    const hs = !d ? "" : pos ? "in trade" : ok ? "akkoord ✓" : wish ? `🔒 wil ${wish}` : "neutraal";
+    tile("bt-hub", "HOOFDAGENT", d ? fmtS(d.comp) : "…", hs, !d ? "z" : pos ? sideCls(pos.side) : ok ? sideCls(d.act) : wish ? (wish === "LONG" ? "p" : "n") + " blk" : "z");
+    $b("bt-hub").title = !d ? "" : pos ? "" : ok ? `De trendfilter staat op ${d.act} en de agents zijn akkoord` : wish ? `De agents willen ${wish}, maar de trendfilter staat op ${regTxt(d.reg)}` : "";
     const fire = pos || ok, side = pos ? pos.side : d && d.act;
     wire("hp", off || !fire ? "off" : side === "LONG" ? "p" : "n", 70, 3);
     // positie met stopbalk: links de stop, streepje = instap, bolletje = prijs (verder naar rechts = veiliger)
