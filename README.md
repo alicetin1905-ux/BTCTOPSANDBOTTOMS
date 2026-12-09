@@ -92,9 +92,10 @@ Historische patronen zijn geen garantie. Dit is geen financieel advies.
 
 ## Paper Trade Bot (Live-tab)
 
-Onderaan de Live-tab draait een gesimuleerde trading bot (`bot.js`) op 15-minutenkaarsen van Bybit BTCUSDT.P. Er worden **geen echte orders** geplaatst.
+Onderaan de Live-tab draait een gesimuleerde trading bot (`bot.js`) op 1-uurskaarsen van Bybit BTCUSDT.P. Er worden **geen echte orders** geplaatst.
 
-- **5 subagenten** geven elk een score van −100 tot +100: Trend (EMA 20/50/200, Supertrend, ADX), Momentum (RSI, MACD, Stoch RSI, ROC), Volume (OBV, volumepieken, 24u-VWAP, delta), Liquidaties (geschatte clusters uit OI-opbouw + echte liquidaties via websocket) en Funding/OI.
-- **Hoofdagent**: gewogen totaalscore; LONG/SHORT vanaf ±30 met minstens 3 van 5 agents akkoord, anders WAIT. Hefboom 3× (score 30+), 5× (45+) of 7× (60+).
-- **Risico**: start 1.000 USDT, 5% risico per trade, stop 1,5× ATR, TP1 1R (50% + stop naar break-even), TP2 2R (25%), rest trailing 2× ATR. Fees (0,055%) en funding worden meegerekend.
-- De status staat in `localStorage` van het toestel. De bot draait als de app open is en speelt bij het openen de gemiste kaarsen na (tot ~4 weken terug).
+- **5 subagenten** geven elk een score van −100 tot +100: Trend (EMA 20/50/200, Supertrend, ADX), Momentum (RSI, MACD, Stoch RSI, ROC), Volume (OBV, volumepieken, VWAP, delta), Liquidaties (geschatte clusters uit OI-opbouw + echte liquidaties via websocket) en Funding/OI (funding telt enkel bij extreme waarden).
+- **Hoofdagent**: gewogen totaalscore; LONG/SHORT vanaf ±30 met minstens 3 van 5 agents akkoord, alleen in de richting van een duidelijke dagtrend (EMA20/EMA50 > 2% uit elkaar) en bij ADX ≥ 20. Anders WAIT. Hefboom 3× (score 30+), 5× (45+) of 7× (60+).
+- **Risico**: start 1.000 USDT, 5% risico per trade, stop 3× ATR, TP1 1,5R (33% + stop naar break-even), TP2 3R (25%), rest trailing 3× ATR. Fees (0,055%) en funding worden meegerekend.
+- **Backtest** (9 periodes van 2 maanden, 2022–2026, 4× bull, 2× zijwaarts, 3× bear): gemiddeld +18%, 8/9 winstgevend, max drawdown 22%. De eerste versie (15m, zonder filters) verloor in alle 9 fases door de fees.
+- De status staat in `localStorage` van het toestel. De bot draait als de app open is en speelt bij het openen de gemiste uren na.

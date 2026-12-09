@@ -53,7 +53,7 @@
 
     <div class="card" id="bot">
       <div class="bot-h"><h2>🤖 Paper Trade Bot</h2><span class="badge" id="bot-status">…</span></div>
-      <div class="muted bot-sub">BTCUSDT.P · 15m-kaarsen · 1 hoofdagent + 5 subagenten · papiergeld, geen echte orders</div>
+      <div class="muted bot-sub">BTCUSDT.P · 1u-kaarsen · 1 hoofdagent + 5 subagenten · papiergeld, geen echte orders</div>
       <div class="wk-stats" id="bot-kpis"></div>
       <div class="chart-box beq"><canvas id="bot-eq"></canvas></div>
       <div id="bot-pos"></div>
@@ -62,7 +62,7 @@
       <div id="bot-trades"></div>
       <details class="bot-logw"><summary>Logboek</summary><div id="bot-log"></div></details>
       <div class="bot-btns"><button id="bot-pause">⏸ Pauze</button><button id="bot-reset">↺ Reset naar 1.000 USDT</button></div>
-      <p class="note">Hoe hij beslist: elke subagent geeft een score van −100 tot +100. De hoofdagent weegt ze (trend 30%, momentum 20%, funding/OI 20%, volume 15%, liquidaties 15%). LONG of SHORT bij een totaalscore van minstens ±30 én minstens 3 van de 5 agents in dezelfde richting. Hoe sterker de score, hoe hoger de hefboom: 3× vanaf ±30, 5× vanaf ±45, 7× vanaf ±60. Risico 5% van de balans per trade, stop op 1,5× ATR, TP1 op 1R (50% sluiten, stop naar break-even), TP2 op 2R (25%), de rest met een trailing stop van 2× ATR. Inclusief 0,055% fee per order en funding. Liquidatieclusters zijn een schatting uit de opbouw van open interest, aangevuld met de echte liquidaties van Bybit. De bot draait als de app open is; bij het openen speelt hij de gemiste kaarsen na (tot ~4 weken). Dit is een simulatie, geen financieel advies.</p>
+      <p class="note">Hoe hij beslist: elke subagent geeft een score van −100 tot +100. De hoofdagent weegt ze (trend 30%, momentum 20%, funding/OI 20%, volume 15%, liquidaties 15%). LONG of SHORT bij een totaalscore van minstens ±30 én minstens 3 van de 5 agents in dezelfde richting. Extra filters: alleen mee met een duidelijke dagtrend (EMA20 minstens 2% boven EMA50 = alleen longs, 2% eronder = alleen shorts, daartussen geen nieuwe trades) en alleen bij ADX ≥ 20. Hefboom: 3× vanaf ±30, 5× vanaf ±45, 7× vanaf ±60. Risico 5% van de balans per trade, stop op 3× ATR, TP1 op 1,5R (33% sluiten, stop naar break-even), TP2 op 3R (25%), de rest met een trailing stop van 3× ATR. Inclusief 0,055% fee per order en funding. Getest op 9 marktfases van 2 maanden (2022–2026): gemiddeld +18%, winst in 8 van de 9, grootste daling 22%. Maar weinig trades (5–15 per 2 maanden), dus live kan het anders uitvallen. De bot draait als de app open is; bij het openen speelt hij de gemiste uren na. Dit is een simulatie, geen financieel advies.</p>
     </div>
   </section>
 
