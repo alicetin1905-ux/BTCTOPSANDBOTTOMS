@@ -1,0 +1,39 @@
+# Paper bot op de server: elk uur (3 minuten na het uur) de nieuwe 1u-kaarsen verwerken met dezelfde regels als de app.
+# De status staat als één bestand (bot.json) op de branch "bot-state"; de app leest die. Meldingen via ntfy (geheim NTFY_TOPIC).
+# GitHub start geplande runs soms een paar minuten later; de bot speelt gemiste uren altijd na, dus er gaat niets verloren.
+name: Paper bot (elk uur)
+
+on:
+  schedule:
+    - cron: "3 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paperbot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Vorige status ophalen
+        run: |
+          git fetch --depth=1 origin bot-state && git show origin/bot-state:bot.json > "$RUNNER_TEMP/bot.json" || echo "Nog geen status: de bot start met 1.000 USDT"
+      - name: Bot draaien
+        run: node server/run.js "$RUNNER_TEMP/bot.json"
+      - name: Status bewaren
+        run: |
+          cd "$RUNNER_TEMP" && mkdir st && cp bot.json st/ && cd st
+          git init -q && git checkout -q -b bot-state && git add bot.json
+          git -c user.name="btc-cyclus-bot" -c user.email="actions@users.noreply.github.com" commit -qm "Paper bot status $(date -u +%Y-%m-%dT%H:%M)Z"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" bot-state

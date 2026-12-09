@@ -69,7 +69,26 @@
   /* ------------------------------------------------------------ status */
   const fresh = () => ({ v: 1, bal: START_BAL, pos: null, trades: [], eq: [], lastTs: 0, paused: false, start: Date.now(), peak: START_BAL, maxDD: 0, lastDec: null, log: [], cool: null });
   function load() { try { B.st = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { B.st = fresh(); } }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(B.st)); } catch (e) {} }
+  function save() { if (B.remote) return; try { localStorage.setItem(KEY, JSON.stringify(B.st)); } catch (e) {} }
+  // De bot draait elk uur op de server (GitHub Actions, server/run.js); de app toont die status. Lukt dat niet (nog geen run), dan rekent de app zelf.
+  const REMOTE = "https://raw.githubusercontent.com/alicetin1905-ux/BTCTOPSANDBOTTOMS/bot-state/bot.json", RKEY = "btc-paperbot-remote";
+  function useRemote(st, cached) {
+    if (!st || !st.bal || !Array.isArray(st.trades)) return false;
+    if (!B.remote) { B.seen = null; B.lastReg = null; B.chart?.destroy(); B.chart = null; } // overstap van de app-bot naar de server-bot: geen valse meldingen
+    B.remote = true; B.st = st; B.rCached = !!cached;
+    if (st.src === "okx") VENUES.bybit = "OKX USDT";
+    return true;
+  }
+  async function fetchRemote() {
+    try {
+      const r = await fetch(REMOTE + "?t=" + Date.now(), { cache: "no-store" });
+      if (r.status === 404) return; // server heeft nog niet gedraaid
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const st = await r.json();
+      if (B.st && B.remote && st.srv && B.st.srv && st.srv.ran < B.st.srv.ran) return; // oudere kopie uit de cache van GitHub
+      if (useRemote(st)) { B.rErr = null; try { localStorage.setItem(RKEY, JSON.stringify(st)); } catch (e) {} render(true); }
+    } catch (e) { B.rErr = String(e.message || e); if (B.remote) render(false); }
+  }
   function logE(t, msg) { B.st.log.unshift({ t, msg }); B.st.log = B.st.log.slice(0, 60); }
 
   /* ------------------------------------------------------------ data (Bybit) */
@@ -463,11 +482,13 @@
     if (C.length < WARMUP + 20) return;
     const I = indicators(C);
     B.sw = I.sw; B.ttKey = null;
+    const viewOnly = !!B.remote;
     try { // verloop van elke agent over de laatste 24 uur (voor de grafiekjes op het schakelbord)
       const H = { trend: [], mom: [], vol: [], liq: [], fund: [] };
       for (let i = Math.max(WARMUP, C.length - 24); i < C.length; i++) { H.trend.push(agTrend(I, i).s); H.mom.push(agMom(I, i).s); H.vol.push(agVol(I, C, i).s); H.liq.push(agLiq(C, i, false).s); H.fund.push(agFund(C, i, false).s); }
       B.agH = H;
     } catch (e) { B.agH = null; }
+    if (viewOnly) return; // de server beslist; de app gebruikt de kaarsen alleen voor de weergave
     let first = C.findIndex((k) => k.t > s.lastTs);
     if (first < 0) return;
     if (!s.lastTs) { first = C.length - 1; logE(Date.now(), "Bot gestart met 1.000 USDT (papiergeld)"); }
@@ -537,6 +558,7 @@
   function onPrice(p) {
     B.price = p;
     if (!B.st || B.busy) return;
+    if (B.remote) { const now = Date.now(); if (now - lastDraw > 1000 && document.visibilityState === "visible") { lastDraw = now; render(false); } return; }
     if (B.st.pos && stepPrice(p, p, Date.now())) { save(); render(true); return; }
     if (!B.st.pos && B.st.order && Date.now() < B.st.order.exp && checkOrder({ h: p, l: p }, Date.now())) { save(); render(true); return; }
     const now = Date.now();
@@ -555,12 +577,15 @@
     return { n: T.length, wr: T.length ? (wins.length / T.length) * 100 : null, pf: gl ? gp / gl : gp ? Infinity : null, avgR: T.length ? T.reduce((a, t) => a + t.R, 0) / T.length : null };
   }
   const tm = (t) => new Date(t).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
+  const srvNext = () => { const n = B.st && B.st.srv && B.st.srv.next; return n && n > Date.now() - 20 * 60e3 ? n : Math.ceil(Date.now() / 36e5) * 36e5 + 6 * 60e3; };
   const swHours = () => { const d = new Date(); return [0, 12].map((h) => tm(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h))).join(" en "); };
   const sideCls = (a) => (a === "LONG" ? "l" : a === "SHORT" ? "s" : "w");
   // één zin: wat doet de bot nu?
   function nowLine(s, d, u) {
     if (B.err) return { c: "w", i: "⚠️", t: B.err, sub: `Nieuwe poging om ${tm(B.next || Date.now())}${s.pos ? " · de open positie blijft gewoon staan" : ""}` };
-    if (s.pos) return { c: sideCls(s.pos.side), i: s.pos.side === "LONG" ? "▲" : "▼", t: `In een <b>${s.pos.side} ${s.pos.lev}×</b> sinds ${hm(s.pos.t)}`, sub: "Sluit bij de stop of als de schakelaar wisselt" };
+    const p = B.price, hit = s.pos && p && B.remote && (s.pos.side === "LONG" ? p <= s.pos.sl : p >= s.pos.sl);
+    if (s.pos) return { c: sideCls(s.pos.side), i: s.pos.side === "LONG" ? "▲" : "▼", t: `In een <b>${s.pos.side} ${s.pos.lev}×</b> sinds ${hm(s.pos.t)}`,
+      sub: hit ? `De prijs zit voorbij de stop; de server sluit de positie bij de volgende run (~${tm(srvNext())})` : "Sluit bij de stop of als de schakelaar wisselt" };
     if (s.paused) return { c: "w", i: "⏸", t: "<b>Gepauzeerd</b> — geen nieuwe trades" };
     if (!d) return { c: "w", i: "…", t: "Eerste analyse wordt geladen" };
     if (d.mode === "hold") {
@@ -684,7 +709,8 @@
     const L = $b("bot-tt") && swLive(p);
     if (L) { if (B.ttKey !== `${L.closed.length}|${L.prev.t}`) return render(true); trendLive(L); }
     const ncd = $b("nt-cd");
-    if (ncd && B.next) { const left = B.next - Date.now(); ncd.textContent = cd(left); $b("nt-pg").style.width = Math.max(0, Math.min(100, 100 - (left / TFMS) * 100)).toFixed(2) + "%"; }
+    const nx = B.remote ? srvNext() : B.next;
+    if (ncd && nx) { const left = nx - Date.now(); ncd.textContent = cd(left); $b("nt-pg").style.width = Math.max(0, Math.min(100, 100 - (left / TFMS) * 100)).toFixed(2) + "%"; }
   }
   /* ------------------------------------------------------------ schakelbord: compacte live tegels met draden */
   const AGK = ["trend", "mom", "vol", "liq", "fund"], AGS = { trend: "Trend", mom: "Mom.", vol: "Volume", liq: "Liq.", fund: "Funding" };
@@ -861,8 +887,13 @@
     if (!$b("bot") || !B.st) return;
     const s = B.st, p = B.price || (B.live && B.live.p) || (B.C.length ? B.C[B.C.length - 1].c : null), e = equity(p), st = stats();
     const ret = (e / START_BAL - 1) * 100, d = s.lastDec, pos = s.pos, u = pos && p ? upnl(pos, p) : 0;
-    $b("bot-status").textContent = B.err ? "offline" : s.paused ? "pauze" : B.busy ? "analyseert…" : "actief";
-    $b("bot-status").className = "badge" + (!B.err && !s.paused ? " live" : "");
+    const late = B.remote && s.srv && Date.now() - s.srv.ran > 3 * 36e5;
+    $b("bot-status").textContent = B.remote ? (late ? "server traag" : "server " + tm(s.srv ? s.srv.ran : Date.now())) : B.err ? "offline" : s.paused ? "pauze" : B.busy ? "analyseert…" : "actief";
+    $b("bot-status").className = "badge" + (B.remote ? (late ? "" : " live") : !B.err && !s.paused ? " live" : "");
+    const sub = $b("bot-sub");
+    if (sub) sub.innerHTML = B.remote ? `Draait elk uur op de server (GitHub), ook als de app dicht is · laatste run ${s.srv ? hm(s.srv.ran) : "–"} · volgende ~${tm(srvNext())} · koersdata OKX BTC-USDT-perp${B.rErr ? ` · <span class="down">server-status niet bijgewerkt (${B.rErr})</span>` : ""}<br>Papiergeld · er worden geen echte orders geplaatst`
+      : "Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst · draait in de app (de server heeft nog niet gedraaid)";
+    const btns = document.querySelector("#bot .bot-btns"); if (btns) btns.hidden = !!B.remote;
     const nl = nowLine(s, d, u);
     $b("bot-hero").innerHTML = `<div class="bhero"><div><div class="k">Balans</div><div class="bbig">${usdt(e)}</div>
         <div class="s"><b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b> sinds ${new Date(s.start).toLocaleDateString("nl-BE", { day: "numeric", month: "short" })} · start 1.000 USDT</div></div></div>
@@ -964,12 +995,16 @@
     });
   }
 
+  window.BOTCORE = { B, fresh, processCandles, VENUES }; // voor de server (server/run.js): dezelfde regels, elk uur via GitHub Actions
   window.BOT = {
     start() {
       try { localStorage.removeItem("btc-paperbot-v1"); } catch (e) {} // oude versie (15m-regels)
-      load(); wireUI(); render(true); liqWS(); cycle();
+      load();
+      try { useRemote(JSON.parse(localStorage.getItem(RKEY)), true); } catch (e) {}
+      wireUI(); render(true); liqWS(); cycle(); fetchRemote();
+      setInterval(() => { if (document.visibilityState === "visible") fetchRemote(); }, 5 * 60e3);
       // telefoon/tab sliep: timers lopen niet → bij terugkomst meteen de gemiste kaarsen naspelen
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && B.next && (Date.now() > B.next || B.err)) setTimeout(cycle, 1500); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") return; fetchRemote(); if (B.next && (Date.now() > B.next || B.err)) setTimeout(cycle, 1500); });
       addEventListener("online", () => { if (B.err) setTimeout(cycle, 1500); });
     },
     onPrice,

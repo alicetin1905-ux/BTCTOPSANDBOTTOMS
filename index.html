@@ -54,7 +54,7 @@
       <button class="bot-h" id="bot-toggle" aria-expanded="false" aria-controls="bot-more"><h2>🤖 Paper Trade Bot</h2><span class="badge" id="bot-status">…</span><span class="bot-chev">›</span></button>
       <div class="bboard" id="bot-board" role="button" tabindex="0" aria-label="Paper bot schakelbord, tik voor alle details"></div>
       <div class="bot-more" id="bot-more" hidden>
-      <div class="muted bot-sub">Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst</div>
+      <div class="muted bot-sub" id="bot-sub">Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst</div>
       <div id="bot-hero"></div>
       <div id="bot-pos"></div>
 
@@ -75,7 +75,7 @@
           <li><b>Uitstappen.</b> Bij de stop, of meteen als de schakelaar van stand wisselt.</li>
           <li><b>Kosten.</b> 0,055% taker-fee per order plus funding, via het contract met de goedkoopste funding (Bybit USDT, Bybit USDC of Binance).</li>
         </ol>
-        <p class="note">Doorlopende test sept 2020 – dec 2026: +144%, grootste daling 41%, ongeveer 40 trades per jaar, winst in 5 van de 7 jaren (2022 −26%, 2025 −26%). BTC gewoon houden deed in die periode ca. +300%, maar met dalingen tot 77%. De bot draait als de app open is en speelt bij het openen de gemiste uren na. Dit is een simulatie, geen financieel advies.</p>
+        <p class="note">Doorlopende test sept 2020 – dec 2026: +144%, grootste daling 41%, ongeveer 40 trades per jaar, winst in 5 van de 7 jaren (2022 −26%, 2025 −26%). BTC gewoon houden deed in die periode ca. +300%, maar met dalingen tot 77%. De bot draait elk uur op de server (GitHub Actions, koersdata van OKX), ook als de app dicht is, en stuurt een ntfy-melding bij elke trade en bij een wissel van de 12u-trend. Dit is een simulatie, geen financieel advies.</p>
       </details>
       <div class="bot-btns"><button id="bot-pause">⏸ Pauze</button><button id="bot-reset">↺ Reset naar 1.000 USDT</button></div>
       </div>
