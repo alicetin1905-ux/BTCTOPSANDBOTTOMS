@@ -463,6 +463,11 @@
     if (C.length < WARMUP + 20) return;
     const I = indicators(C);
     B.sw = I.sw; B.ttKey = null;
+    try { // verloop van elke agent over de laatste 24 uur (voor de grafiekjes op het schakelbord)
+      const H = { trend: [], mom: [], vol: [], liq: [], fund: [] };
+      for (let i = Math.max(WARMUP, C.length - 24); i < C.length; i++) { H.trend.push(agTrend(I, i).s); H.mom.push(agMom(I, i).s); H.vol.push(agVol(I, C, i).s); H.liq.push(agLiq(C, i, false).s); H.fund.push(agFund(C, i, false).s); }
+      B.agH = H;
+    } catch (e) { B.agH = null; }
     let first = C.findIndex((k) => k.t > s.lastTs);
     if (first < 0) return;
     if (!s.lastTs) { first = C.length - 1; logE(Date.now(), "Bot gestart met 1.000 USDT (papiergeld)"); }
@@ -686,79 +691,164 @@
   const WIRES = ["s0", "s1", "s2", "s3", "s4", "ssw", "a0", "a1", "a2", "a3", "a4", "swh", "hp", "pb"];
   function boardInit() {
     const el = $b("bot-board"); if (!el || el.dataset.ok) return; el.dataset.ok = 1;
-    const t = (id, cls = "") => `<div class="bt ${cls}" id="${id}"><span class="btk"></span><b class="btv"></b><span class="bts"></span></div>`;
+    const t = (id, cls = "", key = "") => `<div class="bt ${cls}" id="${id}" data-go="${key}"><span class="btk"></span><b class="btv"></b><span class="bts"></span><div class="btx"></div></div>`;
     el.innerHTML = `<svg class="bwires" aria-hidden="true"><defs><filter id="wglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-        ${WIRES.map((w) => `<path class="wb" id="w-${w}-b"/><path class="wp off" id="w-${w}" filter="url(#wglow)"/>`).join("")}</svg>
-      <div class="brow r1">${t("bt-src", "src")}</div>
-      <div class="brow r2">${AGK.map((k) => t("bt-" + k, "ag")).join("")}</div>
-      <div class="brow r3">${t("bt-sw")}${t("bt-hub", "hub")}${t("bt-pos")}</div>
-      <div class="brow r4">${t("bt-bal")}</div>
+        ${WIRES.map((w) => `<path class="wb" id="w-${w}-b"/><path class="wp off" id="w-${w}" filter="url(#wglow)"/><path class="ww" id="ww-${w}" filter="url(#wglow)"/>`).join("")}
+        ${AGK.map((k, i) => `<text class="wl" id="wl-${i}"></text>`).join("")}</svg>
+      <div class="brow r1">${t("bt-src", "src", "hero")}</div>
+      <div class="brow r2">${AGK.map((k) => t("bt-" + k, "ag", "ag:" + k)).join("")}</div>
+      <div class="brow r3">${t("bt-sw", "", "trend")}${t("bt-hub", "hub", "net")}${t("bt-pos", "", "pos")}</div>
+      <div class="brow r4">${t("bt-bal", "", "eq")}</div>
       <div class="bhint" id="bt-hint"></div>`;
+    $b("bt-sw").insertAdjacentHTML("beforeend", `<svg class="btring" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" rx="11"/></svg>`);
+    $b("bt-pos").querySelector(".btx").innerHTML = `<div class="bsb"><i class="en"></i><i class="pr"></i></div>`;
     if (window.ResizeObserver) new ResizeObserver(() => wiresLayout()).observe(el);
   }
+  // printplaat-banen: recht omlaag, met afgeronde hoek opzij, weer omlaag
+  function ortho(x1, y1, x2, y2, ym, r = 6) {
+    const f = (v) => v.toFixed(1);
+    if (Math.abs(x2 - x1) < 2 * r) return `M${f(x1)} ${f(y1)} V${f(ym)} L${f(x2)} ${f(ym + 1)} V${f(y2)}`;
+    const s = Math.sign(x2 - x1);
+    return `M${f(x1)} ${f(y1)} V${f(ym - r)} Q${f(x1)} ${f(ym)} ${f(x1 + s * r)} ${f(ym)} H${f(x2 - s * r)} Q${f(x2)} ${f(ym)} ${f(x2)} ${f(ym + r)} V${f(y2)}`;
+  }
   function wiresLayout() {
-    const el = $b("bot-board"); if (!el || !el.offsetWidth) return;
+    const el = $b("bot-board"); if (!el || !el.offsetWidth || !$b("bt-src")) return;
     const o = el.getBoundingClientRect(), R = (id) => { const r = $b(id).getBoundingClientRect(), l = r.left - o.left, t = r.top - o.top;
       return { l, t, r: l + r.width, b: t + r.height, w: r.width, cx: l + r.width / 2, cy: t + r.height / 2 }; };
     const src = R("bt-src"), sw = R("bt-sw"), hub = R("bt-hub"), pos = R("bt-pos"), bal = R("bt-bal"), f = (v) => v.toFixed(1);
-    const curve = (x1, y1, x2, y2) => { const m = (y1 + y2) / 2; return `M${f(x1)} ${f(y1)} C${f(x1)} ${f(m)} ${f(x2)} ${f(m)} ${f(x2)} ${f(y2)}`; };
     const d = {};
-    AGK.forEach((k, i) => { const a = R("bt-" + k);
-      d["s" + i] = curve(src.cx + (i - 2) * 14, src.b, a.cx, a.t);
-      d["a" + i] = curve(a.cx, a.b, hub.l + (hub.w * (i + 1)) / 6, hub.t); });
+    AGK.forEach((k, i) => { const a = R("bt-" + k), inner = (2 - Math.abs(i - 2)) / 2; // 0 = buitenste, 1 = midden
+      d["s" + i] = ortho(src.cx + (i - 2) * 14, src.b, a.cx, a.t, src.b + (a.t - src.b) * (0.28 + 0.44 * inner));
+      d["a" + i] = ortho(a.cx, a.b, hub.l + (hub.w * (i + 1)) / 6, hub.t, a.b + (hub.t - a.b) * (0.72 - 0.44 * inner));
+      const lb = $b("wl-" + i); lb.setAttribute("x", f(a.cx + 3)); lb.setAttribute("y", f(a.b + 12)); });
     const x0 = 5, rr = 6;
     d.ssw = `M${f(src.l)} ${f(src.cy)} H${f(x0 + rr)} Q${x0} ${f(src.cy)} ${x0} ${f(src.cy + rr)} V${f(sw.cy - rr)} Q${x0} ${f(sw.cy)} ${f(x0 + rr)} ${f(sw.cy)} H${f(sw.l)}`;
     d.swh = `M${f(sw.r)} ${f(sw.cy)} H${f(hub.l)}`;
     d.hp = `M${f(hub.r)} ${f(hub.cy)} H${f(pos.l)}`;
-    d.pb = `M${f(pos.cx)} ${f(pos.b)} C${f(pos.cx)} ${f(bal.cy)} ${f(pos.cx)} ${f(bal.cy)} ${f(bal.r)} ${f(bal.cy)}`;
-    for (const w of WIRES) { $b("w-" + w).setAttribute("d", d[w]); $b("w-" + w + "-b").setAttribute("d", d[w]); }
+    d.pb = `M${f(pos.cx)} ${f(pos.b)} V${f(bal.cy - rr)} Q${f(pos.cx)} ${f(bal.cy)} ${f(pos.cx - rr)} ${f(bal.cy)} H${f(bal.r)}`;
+    for (const w of WIRES) for (const id of ["w-" + w, "w-" + w + "-b", "ww-" + w]) $b(id).setAttribute("d", d[w]);
   }
-  // c: a (data) / p (koop) / n (verkoop) / z (neutraal) / off · v: sterkte 0..100 → snelheid
-  function wire(w, c, v = 50) {
+  // c: a (data) / p (koop) / n (verkoop) / z (neutraal) / off · v: sterkte 0..100 → snelheid · sw: dikte
+  function wire(w, c, v = 50, sw) {
     const el = $b("w-" + w); if (!el) return;
     const cls = "wp " + c; if (el.getAttribute("class") !== cls) el.setAttribute("class", cls);
     const dur = (1.9 - (Math.min(Math.abs(v), 100) / 100) * 1.4).toFixed(2) + "s"; if (el.style.animationDuration !== dur) el.style.animationDuration = dur;
     const b = $b("w-" + w + "-b"), bc = "wb " + (c === "off" ? "" : c); if (b.getAttribute("class") !== bc) b.setAttribute("class", bc);
+    if (sw) { const px = sw.toFixed(1) + "px"; if (el.style.strokeWidth !== px) { el.style.strokeWidth = px; b.style.strokeWidth = px; } }
   }
   function tile(id, k, v, s, cls) {
     const el = $b(id); if (!el) return;
-    const c = "bt " + (el.classList.contains("ag") ? "ag " : el.classList.contains("hub") ? "hub " : el.classList.contains("src") ? "src " : "") + (cls || "");
-    if (el.className !== c) el.className = c;
+    const keep = ["ag", "hub", "src", "flash", "flip", "boom"].filter((x) => el.classList.contains(x)).join(" ");
+    const c = "bt " + keep + " " + (cls || ""); if (el.className !== c) el.className = c;
     const [a, b, d] = el.children;
     if (a.textContent !== k) a.textContent = k;
-    if (b.innerHTML !== v) b.innerHTML = v;
+    if (b.innerHTML !== v && !(+b.dataset.roll > Date.now())) b.innerHTML = v;
     if (d.textContent !== (s || "")) d.textContent = s || "";
   }
+  const extra = (id, html) => { const x = $b(id) && $b(id).querySelector(".btx"); if (x && x.innerHTML !== html) x.innerHTML = html; };
+  function spark(vals, zero) {
+    if (!vals || vals.length < 2) return "";
+    let lo = Math.min(...vals), hi = Math.max(...vals); if (zero) { lo = Math.min(lo, -10); hi = Math.max(hi, 10); } if (hi === lo) { hi += 1; lo -= 1; }
+    const n = vals.length, y = (v) => (15 - ((v - lo) / (hi - lo)) * 14).toFixed(1), last = vals[n - 1];
+    const c = zero ? (last >= 10 ? "p" : last <= -10 ? "n" : "z") : last >= vals[0] ? "p" : "n";
+    return `<svg viewBox="0 0 60 16" preserveAspectRatio="none" class="bsp ${c}">${zero ? `<line x1="0" x2="60" y1="${y(0)}" y2="${y(0)}"/>` : ""}<polyline points="${vals.map((v, i) => `${((i / (n - 1)) * 60).toFixed(1)},${y(v)}`).join(" ")}"/></svg>`;
+  }
   const sc3 = (v) => (v >= 10 ? "p" : v <= -10 ? "n" : "z");
+  const fmtS = (v) => (v > 0 ? "+" : "") + Math.round(v);
+  function flash(id, delay, cls = "flash") { setTimeout(() => { const el = $b(id); if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), 900); }, delay); }
+  function roll(id, from, to, delay, fmt = fmtS) {
+    const b = $b(id) && $b(id).children[1]; if (!b || from === to) return;
+    b.dataset.roll = Date.now() + delay + 950;
+    setTimeout(() => { const t0 = performance.now();
+      const step = (now) => { const k = Math.min(1, (now - t0) / 900), e = 1 - Math.pow(1 - k, 3); b.innerHTML = fmt(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step); }, delay);
+  }
+  // één stroomstoot door het hele bord bij elke nieuwe analyse
+  function wave(d, pos, prev) {
+    const go = (w, delay) => { const el = $b("ww-" + w); if (!el || !el.animate) return; let L = 0; try { L = el.getTotalLength(); } catch (e) { return; } if (!L) return;
+      el.style.strokeDasharray = `28 ${L + 40}`;
+      el.animate([{ strokeDashoffset: 28, opacity: 1 }, { strokeDashoffset: -L, opacity: 1 }], { duration: 420 + L * 2.2, delay, easing: "ease-in" }); };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    [0, 1, 2, 3, 4].forEach((i) => { go("s" + i, 0); go("a" + i, 650); });
+    go("ssw", 0); go("swh", 650);
+    AGK.forEach((k, i) => { flash("bt-" + k, 600); roll("bt-" + k, prev ? prev[k] : 0, d.ag[k].s, 600); });
+    flash("bt-sw", 600); flash("bt-hub", 1250); roll("bt-hub", prev ? prev.comp : 0, d.comp, 1250);
+    if (pos || (d.reg && d.enter)) { go("hp", 1300); flash("bt-pos", 1700); if (pos) { go("pb", 1750); flash("bt-bal", 2150); } }
+  }
+  let toastT;
+  function toast(html, c) {
+    let el = document.getElementById("btoast");
+    if (!el) { el = document.createElement("div"); el.id = "btoast"; el.setAttribute("role", "status"); el.addEventListener("click", () => el.classList.remove("on")); document.body.appendChild(el); }
+    el.className = "btoast " + (c || ""); el.innerHTML = html; void el.offsetWidth; el.classList.add("on");
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 5000);
+    try { navigator.vibrate && navigator.vibrate(c === "s" || c === "n" ? [40, 60, 40] : 60); } catch (e) {}
+  }
   function boardRender(p, e, ret, pos, u, d) {
     boardInit(); if (!$b("bt-src")) return;
     const s = B.st, off = !!B.err;
-    // bron
-    tile("bt-src", off ? "BYBIT · OFFLINE" : "BYBIT · LIVE", p ? fp(p) : "…", off ? "nieuwe poging " + tm(B.next || Date.now()) : "BTCUSDT.P", off ? "x" : "a");
+    // bron: prijs + 24u-grafiekje
+    const C = B.C, h24 = C.length ? C.slice(-24).map((k) => k.c) : [];
+    if (p && h24.length) h24.push(p);
+    const chg = h24.length > 1 ? (h24[h24.length - 1] / h24[0] - 1) * 100 : null;
+    tile("bt-src", off ? "BYBIT · OFFLINE" : "BYBIT · LIVE", p ? fp(p) : "…", off ? "nieuwe poging " + tm(B.next || Date.now()) : chg != null ? `${sg(chg)}% in 24u` : "BTCUSDT.P", off ? "x" : "a");
+    extra("bt-src", spark(h24));
     if (p && B.lastP && p !== B.lastP && !off) { const el = $b("bt-src"); el.classList.remove("tick", "dn"); void el.offsetWidth; el.classList.add("tick"); if (p < B.lastP) el.classList.add("dn"); }
     B.lastP = p;
-    // subagenten
+    // subagenten: score, 24u-verloop, draaddikte = gewicht, label = bijdrage aan de totaalscore
     AGK.forEach((k, i) => { const v = d && d.ag[k] ? d.ag[k].s : null, c = v == null ? "z" : sc3(v);
-      tile("bt-" + k, AGS[k], v == null ? "…" : (v > 0 ? "+" : "") + v, "", c);
-      wire("s" + i, off ? "off" : "a", 60); wire("a" + i, off || v == null ? "off" : c, v || 0); });
-    // 12u-filter
+      tile("bt-" + k, AGS[k], v == null ? "…" : fmtS(v), "", c);
+      extra("bt-" + k, B.agH && v != null ? spark([...B.agH[k].slice(0, -1), v], true) : "");
+      wire("s" + i, off ? "off" : "a", 60); wire("a" + i, off || v == null ? "off" : c, v || 0, 1.4 + W[k] * 8);
+      const lb = $b("wl-" + i), ct = v == null ? "" : fmtS(W[k] * v), lc = "wl " + (v == null ? "" : sc3(W[k] * v * 3));
+      if (lb.textContent !== ct) lb.textContent = ct; if (lb.getAttribute("class") !== lc) lb.setAttribute("class", lc); });
+    // 12u-filter met aftelring
     const L = d && d.mode === "hold" ? swLive(p) : null, reg = d ? d.reg : 0;
-    tile("bt-sw", "12U-TREND", d ? regTxt(reg) : "…", L ? `${pct(L.fb.sp, 1)} · ${cd(L.end - Date.now()).replace(/ \d+s$/, "")}` : "", reg > 0 ? "p" : reg < 0 ? "n" : "z");
-    wire("ssw", off ? "off" : "a", 40); wire("swh", off || !d ? "off" : reg > 0 ? "p" : reg < 0 ? "n" : "z", d && d.sp != null ? Math.abs(d.sp) * 1500 : 0);
+    tile("bt-sw", "12U-TREND", d ? regTxt(reg) : "…", L ? `nu ${pct(L.fb.sp, 1)}` : "", reg > 0 ? "p" : reg < 0 ? "n" : "z");
+    if (L) { const sw = $b("bt-sw"), w = sw.offsetWidth, h = sw.offsetHeight, P = 2 * (w + h) - (8 - 2 * Math.PI) * 11, k = 1 - (L.end - Date.now()) / L.P;
+      const rc = sw.querySelector(".btring rect"), da = `${(P * k).toFixed(1)} ${P.toFixed(1)}`; if (rc.getAttribute("stroke-dasharray") !== da) rc.setAttribute("stroke-dasharray", da); }
+    if (d && B.lastReg != null && B.lastReg !== reg) { flash("bt-sw", 0, "flip"); toast(`12u-trend wisselt naar <b>${regTxt(reg)}</b>`, reg > 0 ? "l" : reg < 0 ? "s" : ""); }
+    if (d) B.lastReg = reg;
+    wire("ssw", off ? "off" : "a", 40); wire("swh", off || !d ? "off" : reg > 0 ? "p" : reg < 0 ? "n" : "z", d && d.sp != null ? Math.abs(d.sp) * 1500 : 0, 3);
     // hoofdagent
     const ok = d && d.reg && d.enter, hs = !d ? "" : pos ? "in trade" : !d.reg ? "WAIT" : ok ? "akkoord ✓" : "wacht";
-    tile("bt-hub", "HOOFDAGENT", d ? (d.comp > 0 ? "+" : "") + d.comp : "…", hs, !d ? "z" : pos ? sideCls(pos.side) : ok ? sideCls(d.act) : "z");
+    tile("bt-hub", "HOOFDAGENT", d ? fmtS(d.comp) : "…", hs, !d ? "z" : pos ? sideCls(pos.side) : ok ? sideCls(d.act) : "z");
     const fire = pos || ok, side = pos ? pos.side : d && d.act;
-    wire("hp", off || !fire ? "off" : side === "LONG" ? "p" : "n", 70);
-    // positie
-    if (pos) tile("bt-pos", "POSITIE", `${pos.side} ${pos.lev}×`, `${sg(u)} USDT`, sideCls(pos.side) + (u >= 0 ? " win" : " loss"));
-    else tile("bt-pos", "POSITIE", "geen", s.paused ? "gepauzeerd" : d && d.reg && !d.enter ? "wacht op agents" : "—", "z");
-    wire("pb", pos && !off ? (u >= 0 ? "p" : "n") : "off", pos ? Math.min(100, (Math.abs(u) / pos.margin) * 300) : 0);
-    // balans
+    wire("hp", off || !fire ? "off" : side === "LONG" ? "p" : "n", 70, 3);
+    // positie met stopbalk: links de stop, streepje = instap, bolletje = prijs (verder naar rechts = veiliger)
+    const sb = $b("bt-pos").querySelector(".bsb");
+    if (pos) {
+      tile("bt-pos", "POSITIE", `${pos.side} ${pos.lev}×`, `${sg(u)} USDT`, sideCls(pos.side) + (u >= 0 ? " win" : " loss"));
+      if (p) { const span = Math.max(Math.abs(pos.entry - pos.sl), Math.abs(p - pos.sl)) * 1.15 || 1, x = (v) => Math.max(0, Math.min(100, (Math.abs(v - pos.sl) / span) * 100)).toFixed(1) + "%";
+        sb.hidden = false; sb.children[0].style.left = x(pos.entry); sb.children[1].style.left = x(p); sb.className = "bsb " + (u >= 0 ? "p" : "n");
+        sb.title = `stop ${fp(pos.sl)} · ${(Math.abs(pos.sl / p - 1) * 100).toFixed(1).replace(".", ",")}% weg`; }
+    } else { tile("bt-pos", "POSITIE", "geen", s.paused ? "gepauzeerd" : d && d.reg && !d.enter ? "wacht" : "—", "z"); sb.hidden = true; }
+    wire("pb", pos && !off ? (u >= 0 ? "p" : "n") : "off", pos ? Math.min(100, (Math.abs(u) / pos.margin) * 300) : 0, 3);
+    // balans + verloop
     tile("bt-bal", "BALANS", usdt(e).replace(" USDT", ""), `${sg(ret)}% · USDT`, ret >= 0 ? "p" : "n");
-    const h = $b("bt-hint"), ht = off ? `⚠️ ${B.err}` : B.open ? "Tik om de details te sluiten ▴" : "Tik voor alle details ▾";
-    if (h.textContent !== ht) h.textContent = ht;
+    const E = s.eq.slice(-168), st = Math.max(1, Math.floor(E.length / 50)), ev = E.filter((x, i) => i % st === 0 || i === E.length - 1).map((x) => x[1]);
+    if (ev.length) ev.push(e); extra("bt-bal", spark(ev));
+    const hEl = $b("bt-hint"), ht = off ? `⚠️ ${B.err}` : B.open ? "Tik op een tegel voor de details · titel = sluiten" : "Tik op een tegel voor de details ▾";
+    if (hEl.textContent !== ht) hEl.textContent = ht;
     if (!B.wired) { B.wired = true; requestAnimationFrame(wiresLayout); }
+    // trade-momenten
+    const last = s.trades[0], sig = { pos: pos ? pos.t : null, tr: last ? last.t1 : null };
+    if (B.seen) {
+      if (sig.tr && sig.tr !== B.seen.tr) { toast(`${last.side} gesloten · <b>${sg(last.pnl)} USDT</b> <span>${last.how}</span>`, last.pnl >= 0 ? "l" : "s"); flash("bt-pos", 0, "boom"); flash("bt-bal", 300); }
+      if (sig.pos && sig.pos !== B.seen.pos) { toast(`${pos.side} ${pos.lev}× geopend @ <b>${fp(pos.entry)}</b>`, sideCls(pos.side)); flash("bt-pos", 0, "boom"); }
+    }
+    B.seen = sig;
+    // stroomstoot bij een nieuwe analyse (ook bij het openen van de app)
+    if (d && B.waveT !== d.t && B.C.length) { const prev = B.prevAg; B.waveT = d.t; B.prevAg = { ...Object.fromEntries(AGK.map((k) => [k, d.ag[k].s])), comp: d.comp };
+      requestAnimationFrame(() => requestAnimationFrame(() => { wiresLayout(); wave(d, pos, prev); })); }
+  }
+  // tik op een tegel: details openen op de juiste plek
+  function goTo(key) {
+    if (!B.open) setOpen(true);
+    let el = $b("bot-more");
+    if (key.startsWith("ag:")) { B.nSel = key.slice(3); netSel(B.st.lastDec); el = $b("bot-nt") || $b("bot-main"); }
+    else el = { hero: $b("bot-hero"), trend: $b("bot-tt"), net: $b("bot-nt"), pos: B.st.pos ? $b("bot-pos") : $b("bot-hero"), eq: document.querySelector("#bot .beq") }[key] || el;
+    if (!el) return;
+    setTimeout(() => { el.scrollIntoView({ behavior: "smooth", block: key.startsWith("ag:") ? "center" : "start" }); el.classList.remove("hl"); void el.offsetWidth; el.classList.add("hl"); }, 60);
   }
   function setOpen(v, scroll) {
     B.open = v; try { localStorage.setItem("btc-paperbot-ui", v ? "1" : "0"); } catch (e) {}
@@ -861,8 +951,9 @@
     B.open = (() => { try { return localStorage.getItem("btc-paperbot-ui") === "1"; } catch (e) { return false; } })();
     $b("bot-more").hidden = !B.open; $b("bot-toggle").setAttribute("aria-expanded", String(B.open)); $b("bot").classList.toggle("open", B.open);
     $b("bot-toggle").addEventListener("click", () => setOpen(!B.open));
-    $b("bot-board").addEventListener("click", () => setOpen(!B.open));
-    $b("bot-board").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!B.open); } });
+    const boardTap = (e) => { const t = e.target.closest(".bt"); if (t && t.dataset.go) goTo(t.dataset.go); else setOpen(!B.open); };
+    $b("bot-board").addEventListener("click", boardTap);
+    $b("bot-board").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); boardTap(e); } });
     const pick = (e) => { const g = e.target.closest && e.target.closest("#bot-net .nn"); if (!g) return; B.nSel = B.nSel === g.dataset.k ? null : g.dataset.k; netSel(B.st.lastDec); };
     $b("bot-main").addEventListener("click", pick);
     $b("bot-main").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("#bot-net .nn")) { e.preventDefault(); pick(e); } });
