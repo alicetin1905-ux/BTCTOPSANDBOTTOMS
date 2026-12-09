@@ -73,7 +73,18 @@
   function logE(t, msg) { B.st.log.unshift({ t, msg }); B.st.log = B.st.log.slice(0, 60); }
 
   /* ------------------------------------------------------------ data (Bybit) */
-  const getJ = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function getJ(u, tries = 3) {
+    for (let k = 1; ; k++) {
+      try {
+        const r = await fetch(u, { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const j = await r.json();
+        if (j.retCode && j.retCode !== 0) throw new Error("Bybit: " + (j.retMsg || j.retCode));
+        return j;
+      } catch (e) { if (k >= tries) throw e; await wait(1500 * k); }
+    }
+  }
   async function fetchKlines(minStart) {
     const out = new Map(); let end = Date.now();
     for (let p = 0; p < 3; p++) { // max 3000 kaarsen (~31 dagen)
@@ -445,7 +456,7 @@
     s.eq.push([t, Math.round(e * 100) / 100]); if (s.eq.length > 3000) s.eq = s.eq.slice(-3000);
     s.peak = Math.max(s.peak, e); s.maxDD = Math.max(s.maxDD, (1 - e / s.peak) * 100);
   }
-  const slim = (d) => ({ t: d.t, p: d.p, comp: d.comp, agree: d.agree, act: d.act, lev: d.lev, why: d.why, reg: d.reg, sp: d.sp, adx: d.adx, mode: d.mode, swT: d.swT, ag: Object.fromEntries(Object.entries(d.ag).map(([k, v]) => [k, { s: v.s, r: v.r }])) });
+  const slim = (d) => ({ t: d.t, p: d.p, comp: d.comp, agree: d.agree, act: d.act, lev: d.lev, why: d.why, reg: d.reg, sp: d.sp, adx: d.adx, mode: d.mode, swT: d.swT, enter: d.enter, nDir: d.nDir, ag: Object.fromEntries(Object.entries(d.ag).map(([k, v]) => [k, { s: v.s, r: v.r }])) });
 
   function processCandles() {
     const s = B.st, C = B.C;
@@ -478,14 +489,25 @@
     try {
       const now = Date.now(), from = (B.st.lastTs || now) - (WARMUP + 120) * TFMS;
       // ≥ ~120 dagen 1u-kaarsen, zodat de EMA50 op de 12u-kaart goed ingelopen is
-      const [C] = await Promise.all([fetchKlines(Math.min(from, now - 2900 * TFMS)), fetchOI(from), fetchFunding().catch(() => {}), fetchFundV().catch(() => {}), fetchTicker().catch(() => {})]);
-      B.C = C; processCandles(); B.err = null;
-    } catch (e) { B.err = "Bybit niet bereikbaar, nieuwe poging bij de volgende kaars"; }
+      let C;
+      try {
+        [C] = await Promise.all([fetchKlines(Math.min(from, now - 2900 * TFMS)), fetchOI(from).catch(() => {}), fetchFunding().catch(() => {}), fetchFundV().catch(() => {}), fetchTicker().catch(() => {})]);
+      } catch (e) { throw Object.assign(e, { net: true }); }
+      B.C = C; processCandles(); B.err = null; B.fails = 0;
+    } catch (e) {
+      B.fails = (B.fails || 0) + 1;
+      const why = e.net ? (navigator.onLine === false ? "geen internetverbinding" : String(e.message || e).replace(/^TypeError: /, "")) : "fout in de bot: " + (e.message || e);
+      B.err = (e.net ? "Bybit tijdelijk niet bereikbaar" : "De analyse liep fout") + ` (${why})`;
+      if (B.fails === 1 || !e.net) { logE(Date.now(), B.err); save(); }
+      if (!e.net) console.error(e);
+    }
     B.busy = false; schedule(); render(true);
   }
   function schedule() {
     clearTimeout(B.timer);
-    const now = Date.now(), next = Math.ceil((now + 1000) / TFMS) * TFMS + 8000;
+    // na een fout: snel opnieuw proberen (20 s, 1 min, 3 min, 5 min …), anders bij de volgende kaars
+    const now = Date.now(), hour = Math.ceil((now + 1000) / TFMS) * TFMS + 8000;
+    const next = B.err ? Math.min(hour, now + [20e3, 60e3, 180e3][Math.min((B.fails || 1) - 1, 2)] + Math.max(0, (B.fails || 1) - 3) * 120e3) : hour;
     B.next = next; B.timer = setTimeout(cycle, next - now);
   }
   function liqWS() {
@@ -531,7 +553,7 @@
   const sideCls = (a) => (a === "LONG" ? "l" : a === "SHORT" ? "s" : "w");
   // één zin: wat doet de bot nu?
   function nowLine(s, d, u) {
-    if (B.err) return { c: "w", i: "⚠️", t: B.err };
+    if (B.err) return { c: "w", i: "⚠️", t: B.err, sub: `Nieuwe poging om ${tm(B.next || Date.now())}${s.pos ? " · de open positie blijft gewoon staan" : ""}` };
     if (s.pos) return { c: sideCls(s.pos.side), i: s.pos.side === "LONG" ? "▲" : "▼", t: `In een <b>${s.pos.side} ${s.pos.lev}×</b> sinds ${hm(s.pos.t)}`, sub: "Sluit bij de stop of als de schakelaar wisselt" };
     if (s.paused) return { c: "w", i: "⏸", t: "<b>Gepauzeerd</b> — geen nieuwe trades" };
     if (!d) return { c: "w", i: "…", t: "Eerste analyse wordt geladen" };
@@ -551,7 +573,7 @@
     const nl = nowLine(s, d, u);
     $b("bot-hero").innerHTML = `<div class="bhero"><div><div class="k">Balans</div><div class="bbig">${usdt(e)}</div>
         <div class="s"><b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b> sinds ${new Date(s.start).toLocaleDateString("nl-BE", { day: "numeric", month: "short" })} · start 1.000 USDT</div></div></div>
-      ${pos ? "" : `<div class="bnow ${nl.c}"><span class="bnow-i">${nl.i}</span><div><div>${nl.t}</div>${nl.sub ? `<div class="s">${nl.sub}</div>` : ""}</div></div>`}`;
+      ${pos && !B.err ? "" : `<div class="bnow ${nl.c}"><span class="bnow-i">${nl.i}</span><div><div>${nl.t}</div>${nl.sub ? `<div class="s">${nl.sub}</div>` : ""}</div></div>`}`;
     // mini-balk bovenaan de Live-tab
     const mini = document.getElementById("bot-mini");
     if (mini) mini.innerHTML = `<span>🤖 Paper bot</span><span class="bm-st ${nl.c}">${pos ? `${pos.side} ${pos.lev}×` : nl.c === "w" ? (d && d.mode === "hold" && d.reg && !d.enter ? "wacht" : "geen positie") : "—"}</span>
@@ -646,7 +668,8 @@
       try { localStorage.removeItem("btc-paperbot-v1"); } catch (e) {} // oude versie (15m-regels)
       load(); wireUI(); render(true); liqWS(); cycle();
       // telefoon/tab sliep: timers lopen niet → bij terugkomst meteen de gemiste kaarsen naspelen
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && B.next && Date.now() > B.next) cycle(); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && B.next && (Date.now() > B.next || B.err)) setTimeout(cycle, 1500); });
+      addEventListener("online", () => { if (B.err) setTimeout(cycle, 1500); });
     },
     onPrice,
     redraw() { B.chart?.destroy(); B.chart = null; render(true); },
