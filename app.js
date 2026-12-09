@@ -89,6 +89,7 @@ function renderNow() {
   drawClock();
   renderIndicators();
   renderFromTopInfo();
+  renderFng();
 }
 
 function setChg(v, label) {
@@ -240,6 +241,7 @@ async function syncBybit() {
 function startLive() {
   syncBybit();
   startWS();
+  syncFng();
   livePrice();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
@@ -682,6 +684,88 @@ function renderFromTopInfo() {
     Laagste daggemiddelde deze cyclus tot nu: <b>${usdK(I.p[cur.bi])}</b> op dag ${cur.kb} (${pct(cur.ddb)}, voorlopig).</p>`;
 }
 
+/* ---------------------------------------------------------------- FEAR & GREED */
+const fngLabel = (v) => (v <= 20 ? "extreme angst" : v < 45 ? "angst" : v <= 55 ? "neutraal" : v < 80 ? "hebzucht" : "extreme hebzucht");
+const fngColor = (v) => (v <= 20 ? "#dc2626" : v < 45 ? "#f97316" : v <= 55 ? "#94a3b8" : v < 80 ? "#65a30d" : "#16a34a");
+const fngPill = (v) => (v == null ? "–" : `<span class="fngpill" style="background:${fngColor(v)}">${v}</span>`);
+function fngData() {
+  const F = (S.sentiment && S.sentiment.fng) || [];
+  if (!S.fngMap) S.fngMap = new Map(F.map(([d, v]) => [d, v]));
+  return F;
+}
+const fngAt = (day) => { for (let k = 0; k < 3; k++) if (S.fngMap.has(day - k)) return S.fngMap.get(day - k); return null; };
+function fngMoments() { // toppen en bodems binnen de F&G-historiek
+  const F = fngData(), s = S.summary;
+  if (!F.length) return [];
+  const first = F[0][0], out = [];
+  for (const a of s.aths) if (a.kind !== "current" && Math.round(ms(a.date) / DAY) >= first) out.push({ t: "top", big: a.kind === "cycle", date: a.date, price: a.price });
+  for (const b of s.cycle_bottoms) if (Math.round(ms(b.date) / DAY) >= first) out.push({ t: "bot", big: true, date: b.date, price: b.price, prov: !b.confirmed });
+  for (const m of out) {
+    const d = Math.round(ms(m.date) / DAY);
+    m.v = fngAt(d);
+    const win = []; for (let k = -14; k <= 14; k++) { const v = S.fngMap.get(d + k); if (v != null) win.push(v); }
+    m.ext = win.length ? (m.t === "top" ? Math.max(...win) : Math.min(...win)) : null;
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+function renderFng() {
+  const F = fngData();
+  if (!F.length) { $("#fng-stats").innerHTML = `<div><div class="k">Fear &amp; Greed</div><div class="v">–</div><div class="s">geen data</div></div>`; return; }
+  const last = S.fngLive ?? F[F.length - 1][1];
+  const avg = (n) => Math.round(F.slice(-n).reduce((a, x) => a + x[1], 0) / Math.min(n, F.length));
+  let streak = 0; for (let i = F.length - 1; i >= 0 && F[i][1] <= 20; i--) streak++;
+  const M = fngMoments(), tops = M.filter((m) => m.t === "top" && m.v != null), bots = M.filter((m) => m.t === "bot" && !m.prov && m.v != null);
+  const rng = (arr) => arr.length ? `${Math.min(...arr.map((m) => m.v))}–${Math.max(...arr.map((m) => m.v))}` : "–";
+  const low = F.reduce((a, x) => (x[1] < a[1] ? x : a));
+  const items = [
+    ["Nu", `${last} · ${fngLabel(last)}`, `gem. 7 d ${avg(7)} · 30 d ${avg(30)}${streak > 1 ? ` · ${streak} d extreme angst op rij` : ""}`, last <= 45 ? "down" : last > 55 ? "up" : "mid"],
+    ["Op de dag van een top", rng(tops), `${tops.length} toppen sinds 2018 · cyclustoppen: ${tops.filter((m) => m.big).map((m) => m.v).join(" en ")}`, "up"],
+    ["Op de dag van een bodem", rng(bots), `bevestigde bodems ${bots.map((m) => m.date.slice(0, 4)).join(" en ")}`, "down"],
+    ["Laagste ooit", String(low[1]), dt(isoOfDay(low[0])), ""],
+  ];
+  $("#fng-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+  $("#fng-table").innerHTML = `<thead><tr><th>Moment</th><th>Datum</th><th>Prijs</th><th>F&amp;G</th></tr></thead><tbody>` +
+    [...M].reverse().map((m) => `<tr><td>${m.t === "top" ? (m.big ? "▲ Cyclustop" : "▲ Tussentop") : m.prov ? "▼ Laagste (voorl.)" : "▼ Cyclusbodem"}</td>
+      <td>${dt(m.date)}</td><td>${usdK(m.price)}</td><td>${fngPill(m.v)}${m.ext != null && m.ext !== m.v ? ` <span class="muted">${m.t === "top" ? "↑" : "↓"}${m.ext}</span>` : ""}</td></tr>`).join("") +
+    `<tr class="cur"><td>● Nu</td><td>${dt(S.summary.last_date)}</td><td>${usdK(S.summary.now.price)}</td><td>${fngPill(last)}</td></tr></tbody>`;
+}
+function buildFngChart() {
+  const F = fngData();
+  if (!F.length) return;
+  const C = { muted: css("--muted"), line: css("--line"), accent: css("--accent"), ath: css("--ath"), atl: css("--atl"), card: css("--card") };
+  const sm = F.map(([d], i) => { const a = F.slice(Math.max(0, i - 6), i + 1); return { x: d * DAY, y: Math.round(a.reduce((t, x) => t + x[1], 0) / a.length) }; });
+  const x0 = F[0][0] * DAY, x1 = F[F.length - 1][0] * DAY;
+  const M = fngMoments().filter((m) => m.v != null);
+  const pts = M.map((m) => ({ x: ms(m.date), y: m.v, m }));
+  S.charts.fng?.destroy();
+  S.charts.fng = new Chart($("#fngchart"), {
+    data: { datasets: [
+      { type: "line", label: "F&G", data: sm, parsing: false, borderColor: C.accent, borderWidth: 1.3, pointRadius: 0, order: 2 },
+      { type: "line", label: "Prijs", data: S.prices.filter(([d]) => d * DAY >= x0).map(([d, p]) => ({ x: d * DAY, y: p })), parsing: false, borderColor: C.muted, borderWidth: 1, pointRadius: 0, yAxisID: "y1", order: 3 },
+      { type: "scatter", label: "momenten", data: pts, parsing: false, pointStyle: "triangle", rotation: pts.map((p) => (p.m.t === "top" ? 0 : 180)),
+        pointRadius: pts.map((p) => (p.m.big ? 7 : 4.5)), backgroundColor: pts.map((p) => (p.m.t === "top" ? C.ath : C.atl)), borderColor: C.card, borderWidth: 1.5, order: 0 },
+    ] },
+    options: {
+      animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"],
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", min: x0, max: x1 + 40 * DAY, afterBuildTicks: yearTicks, ticks: { callback: xTickLabel, color: C.muted, maxRotation: 0, font: { size: 10 } }, grid: { color: C.line } },
+        y: { type: "linear", min: 0, max: 100, position: "right", ticks: { color: C.muted, font: { size: 10 }, stepSize: 20 }, grid: { color: C.line } },
+        y1: { type: "logarithmic", position: "left", grid: { display: false }, afterBuildTicks: logTicks, ticks: { color: C.muted, font: { size: 9 }, callback: tickLabel } },
+      },
+      plugins: { legend: { display: false },
+        annotation: { annotations: {
+          lo: { type: "box", yMin: 0, yMax: 20, backgroundColor: "rgba(239,68,68,.12)", borderWidth: 0, drawTime: "beforeDatasetsDraw" },
+          hi: { type: "box", yMin: 80, yMax: 100, backgroundColor: "rgba(34,197,94,.12)", borderWidth: 0, drawTime: "beforeDatasetsDraw" } } },
+        tooltip: { displayColors: false, callbacks: { title: (it) => dt(new Date(it[0].parsed.x).toISOString().slice(0, 10)),
+          label: (it) => it.datasetIndex === 1 ? "Prijs " + usd(it.parsed.y) : it.datasetIndex === 2 ? `${it.raw.m.t === "top" ? "Top" : "Bodem"} ${usdK(it.raw.m.price)} · F&G ${it.parsed.y}` : `gem. 7 d: ${it.parsed.y} · ${fngLabel(it.parsed.y)}` } } },
+    },
+  });
+}
+async function syncFng() {
+  try { const j = await (await fetch("https://api.alternative.me/fng/?limit=1", { cache: "no-store" })).json(); S.fngLive = +j.data[0].value; renderFng(); } catch (e) {}
+}
+
 /* ---------------------------------------------------------------- GRAFIEK */
 const LOG_TICKS = [0.01, 0.1, 1, 10, 100, 1000, 10000, 100000, 1000000];
 const tickLabel = (v) => (v >= 1000 ? "$" + nf0.format(v / 1000) + "k" : "$" + String(v).replace(".", ","));
@@ -951,7 +1035,7 @@ function renderLog() {
 function showTab(t) {
   document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + t));
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop() } // pas bouwen als de tab zichtbaar is
+  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); } // pas bouwen als de tab zichtbaar is
   if (t === "halvings" && !S.charts.overlay) buildOverlay();
   try { localStorage.setItem("btc-tab", t); } catch (e) {}
   window.scrollTo(0, 0);
@@ -987,7 +1071,7 @@ function wire() {
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop() } if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); } if (S.charts.overlay) buildOverlay();
   });
 }
 

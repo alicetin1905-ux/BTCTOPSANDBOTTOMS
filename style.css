@@ -231,3 +231,9 @@ nav.bottom button.on span { filter: none; opacity: 1; }
 .flip.down .fd.go > span { color: #ff8a8a; }
 .flip .fd.go { transition: none; }
 .badge { white-space: nowrap; }
+
+.chart-box.fng { height: 230px; }
+table.fngt { min-width: 0; margin-top: 4px; }
+.fngt td.f { font-weight: 700; }
+.fngpill { display: inline-block; min-width: 2.2em; text-align: center; padding: 1px 6px; border-radius: 6px; color: #fff; font-weight: 700; }
+.fngt th, .fngt td { padding: 7px 4px; }
