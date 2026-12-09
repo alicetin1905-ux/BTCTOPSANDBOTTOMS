@@ -86,45 +86,15 @@ function renderNow() {
   }).join("");
   $("#cmp").innerHTML = `<thead><tr><th>Cyclus</th><th>Halving→<br>top (d)</th><th>Top</th><th>Top→<br>bodem (d)</th><th>Halving→<br>bodem (d)</th><th>Bodem</th><th>Daling</th></tr></thead><tbody>${rows}</tbody>`;
 
-  renderInsight();
   drawClock();
   renderIndicators();
   renderFromTopInfo();
-  renderSentiment();
 }
 
 function setChg(v, label) {
   const el = $("#chg7");
   el.textContent = `${label} ${pct1(v)}`;
   el.className = "chg " + (v >= 0 ? "up" : "down");
-}
-
-function renderInsight() {
-  const s = S.summary, n = s.now;
-  const past = s.cycles.filter((c) => c.bottom_confirmed);
-  const cur = s.cycles[s.cycles.length - 1];
-  const next = s.halvings.find((h) => h.estimated);
-  const p = [];
-  p.push(`<b>Dag ${nf0.format(n.days_since_halving)}</b> na de 4e halving — <b>${nf0.format(n.cycle_progress)}%</b> van de cyclus tot de volgende halving (~${dt(n.next_halving_est)}).`);
-  if (cur && cur.top_date) {
-    const rng = n.hist_days_halving_to_top;
-    const inside = rng && cur.days_halving_to_top >= rng[0] && cur.days_halving_to_top <= rng[1];
-    p.push(`De top van deze cyclus (${usd(cur.top_price)}, ${dt(cur.top_date)}) viel op <b>dag ${cur.days_halving_to_top}</b> na de halving — ${inside ? "binnen" : "buiten"} het historische venster van dag ${rng[0]}–${rng[1]}.`);
-  }
-  if (past.length) {
-    const tb = past.map((c) => c.days_top_to_bottom), hb = past.map((c) => c.days_halving_to_bottom);
-    const dds = past.map((c) => "−" + Math.round(c.drawdown) + "%").join(" / ");
-    p.push(`Vorige cyclusbodems kwamen <b>${Math.min(...tb)}–${Math.max(...tb)} dagen</b> na de top (dag ${Math.min(...hb)}–${Math.max(...hb)} na halving), met dalingen van ${dds}. Nu: <b>${nf0.format(n.days_since_ath)} dagen</b> na de top en <b>−${nf0.format(n.drawdown_from_ath)}%</b>.` +
-      (n.last_bottom && !n.last_bottom.confirmed ? ` De bodem van deze cyclus is <b>nog niet bevestigd</b> (laagste tot nu: ${usd(n.last_bottom.price)} op ${dt(n.last_bottom.date)}).` : ""));
-  }
-  if (n.in_pre_window && next) {
-    const hist = s.halvings.filter((h) => !h.estimated && h.change_before_to_halving != null)
-      .map((h) => `H${h.n}: ${pct(h.change_before_to_halving)}`).join(" · ");
-    const since = next.points.before.price ? (n.price / next.points.before.price - 1) * 100 : null;
-    p.push(`Sinds <b>${dt(next.points.before.date)}</b> zitten we in het <b>500-dagen venster vóór halving 5</b> (prijs toen ${usd(next.points.before.price)}, nu ${pct(since)}). Historisch, van H−500 tot halving: ${hist}.`);
-  }
-  p.push(`<span class="muted" style="font-size:12px">Historische patronen zijn geen garantie voor de toekomst. Geen financieel advies.</span>`);
-  $("#insight").innerHTML = `<h2>Wat zegt het patroon?</h2>` + p.map((x) => `<p>${x}</p>`).join("");
 }
 
 function drawClock() {
@@ -174,7 +144,6 @@ async function fetchLive() {
   try {
     const r = await fetch("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT", { cache: "no-store" });
     const t = (await r.json()).result.list[0];
-    S.deriv = { funding: +t.fundingRate, oi: +t.openInterest, oiv: +t.openInterestValue };
     return { src: "Bybit .P", p: +t.lastPrice, ch: +t.price24hPcnt * 100, hi: +t.highPrice24h, lo: +t.lowPrice24h, vol: +t.volume24h };
   } catch (e) {
     const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true", { cache: "no-store" });
@@ -270,7 +239,6 @@ async function syncBybit() {
 }
 function startLive() {
   syncBybit();
-  syncDeriv();
   startWS();
   livePrice();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
@@ -714,88 +682,6 @@ function renderFromTopInfo() {
     Laagste daggemiddelde deze cyclus tot nu: <b>${usdK(I.p[cur.bi])}</b> op dag ${cur.kb} (${pct(cur.ddb)}, voorlopig).</p>`;
 }
 
-/* ---------------------------------------------------------------- SENTIMENT & HEFBOOM */
-const fngLabel = (v) => (v <= 20 ? "extreme angst" : v < 45 ? "angst" : v <= 55 ? "neutraal" : v < 80 ? "hebzucht" : "extreme hebzucht");
-const fngCls = (v) => (v < 45 ? "down" : v > 55 ? "up" : "mid");
-const usdB = (v) => "$" + nf2.format(v / 1e9) + " mld";
-const pct4 = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(Math.abs(v)) + "%";
-function renderSentiment() {
-  const F = (S.sentiment && S.sentiment.fng) || [], d = S.deriv || {};
-  const last = S.fngLive ?? (F.length ? F[F.length - 1][1] : null);
-  const avg = (n) => (F.length >= n ? Math.round(F.slice(-n).reduce((a, x) => a + x[1], 0) / n) : "–");
-  let streak = 0; for (let i = F.length - 1; i >= 0 && F[i][1] <= 20; i--) streak++;
-  const fr = d.funding, oiH = S.oiHist || [];
-  const oi30 = oiH.length > 30 ? (oiH[oiH.length - 1][1] / oiH[oiH.length - 31][1] - 1) * 100 : null;
-  const top = oiH.length ? oiH.reduce((a, x) => (x[1] > a[1] ? x : a)) : null;
-  const oiNow = d.oi || (oiH.length ? oiH[oiH.length - 1][1] : null), fromTop = top && oiNow ? (oiNow / top[1] - 1) * 100 : null;
-  const items = [
-    ["Fear & Greed", last != null ? `${last} · ${fngLabel(last)}` : "–", `gem. 7 d ${avg(7)} · 30 d ${avg(30)}${streak > 1 ? ` · ${streak} d extreme angst op rij` : ""}`, last != null ? fngCls(last) : ""],
-    ["Funding rate (per 8 u)", fr != null ? pct4(fr * 100) : "–", fr != null ? `${fr >= 0 ? "longs betalen shorts" : "shorts betalen longs"} · ~${n1(fr * 3 * 365 * 100)}%/jaar` : "Bybit niet bereikbaar", fr == null ? "" : fr >= 0 ? "up" : "down"],
-    ["Open interest (Bybit)", oiNow ? nf0.format(oiNow) + " BTC" : "–", (d.oiv ? usdB(d.oiv) : "") + (oi30 != null ? ` · 30 d ${pct(oi30)}` : ""), oi30 == null ? "" : oi30 >= 0 ? "up" : "down"],
-    ["OI t.o.v. hoogste (200 d)", fromTop != null ? pct(fromTop) : "–", top ? `hoogste ${nf0.format(top[1])} BTC op ${dt(new Date(top[0]).toISOString().slice(0, 10))}` : "", fromTop == null ? "" : fromTop < -20 ? "down" : ""],
-  ];
-  $("#sent").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
-}
-const SENT_INFO = {
-  fng: "Fear & Greed-index (alternative.me, 0–100, 7-daags gemiddelde) met de BTC-prijs in grijs. Extreme angst (rood, ≤ 20) viel vaak samen met paniekverkopen en bodems; extreme hebzucht (groen, ≥ 80) met toppen.",
-  oi: "Open interest = waarde van alle openstaande BTCUSDT.P-contracten op Bybit (in BTC), met de prijs in grijs. Een snelle daling betekent dat hefboomposities geliquideerd of gesloten werden.",
-  fund: "Funding rate per 8 uur op Bybit. Positief: longs betalen shorts (veel hefboom op stijging). Negatief: shorts betalen longs (pessimisme, vaak rond bodems).",
-};
-function buildSentChart(kind) {
-  S.sentKind = kind = kind || S.sentKind || "fng";
-  document.querySelectorAll("#sent-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.k === kind));
-  const C = { muted: css("--muted"), line: css("--line"), pos: css("--pos"), neg: css("--neg"), accent: css("--accent"), text: css("--text") };
-  let datasets = [], ann = {}, x0, y, y1 = null, note = SENT_INFO[kind];
-  const priceLine = (from) => ({ type: "line", label: "Prijs", data: S.prices.filter(([d]) => d * DAY >= from).map(([d, p]) => ({ x: d * DAY, y: p })), parsing: false,
-    borderColor: C.muted, borderWidth: 1, pointRadius: 0, yAxisID: "y1", order: 2 });
-  const priceAxis = { type: "logarithmic", position: "left", grid: { display: false }, afterBuildTicks: logTicks, ticks: { color: C.muted, font: { size: 9 }, callback: tickLabel } };
-  if (kind === "fng") {
-    const F = (S.sentiment && S.sentiment.fng) || [];
-    if (!F.length) note = "Geen Fear & Greed-data.";
-    x0 = F.length ? F[0][0] * DAY : Date.now() - 365 * DAY;
-    const sm = F.map(([d], i) => { const a = F.slice(Math.max(0, i - 6), i + 1); return { x: d * DAY, y: Math.round(a.reduce((t, x) => t + x[1], 0) / a.length) }; });
-    datasets = [{ type: "line", label: "Fear & Greed", data: sm, parsing: false, borderColor: C.accent, borderWidth: 1.2, pointRadius: 0, order: 1 }, priceLine(x0)];
-    ann = { lo: { type: "box", yMin: 0, yMax: 20, backgroundColor: "rgba(239,68,68,.12)", borderWidth: 0 }, hi: { type: "box", yMin: 80, yMax: 100, backgroundColor: "rgba(34,197,94,.12)", borderWidth: 0 } };
-    y = { type: "linear", min: 0, max: 100, position: "right", ticks: { color: C.muted, font: { size: 10 }, stepSize: 20 }, grid: { color: C.line } }; y1 = priceAxis;
-  } else if (kind === "oi") {
-    const H = S.oiHist || [];
-    if (!H.length) note = "Open interest niet beschikbaar (Bybit niet bereikbaar).";
-    x0 = H.length ? H[0][0] : Date.now() - 200 * DAY;
-    datasets = [{ type: "line", label: "Open interest (BTC)", data: H.map(([t, v]) => ({ x: t, y: v })), parsing: false, borderColor: C.accent, borderWidth: 1.6, pointRadius: 0, order: 1 }, priceLine(x0)];
-    y = { type: "linear", position: "right", ticks: { color: C.muted, font: { size: 10 }, callback: (v) => nf0.format(v / 1000) + "k" }, grid: { color: C.line } }; y1 = priceAxis;
-  } else {
-    const H = S.fundHist || [];
-    if (!H.length) note = "Funding rate niet beschikbaar (Bybit niet bereikbaar).";
-    x0 = H.length ? H[0][0] : Date.now() - 60 * DAY;
-    datasets = [{ type: "bar", label: "Funding", data: H.map(([t, v]) => ({ x: t, y: v * 100 })), parsing: false, backgroundColor: H.map(([, v]) => (v >= 0 ? C.pos : C.neg)), barThickness: 2 }];
-    y = { type: "linear", position: "right", ticks: { color: C.muted, font: { size: 10 }, callback: (v) => nf2.format(v) + "%" }, grid: { color: C.line } };
-  }
-  const span = Date.now() - x0;
-  S.charts.sent?.destroy();
-  S.charts.sent = new Chart($("#sentchart"), {
-    data: { datasets },
-    options: {
-      animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"],
-      interaction: { mode: "nearest", axis: "x", intersect: false },
-      scales: Object.assign({ x: { type: "linear", min: x0, max: Date.now() + span * 0.02, afterBuildTicks: span > 900 * DAY ? yearTicks : wkTicks,
-        ticks: { callback: span > 900 * DAY ? xTickLabel : wkTickLabel, color: C.muted, maxRotation: 0, font: { size: 10 } }, grid: { color: C.line } }, y }, y1 ? { y1 } : {}),
-      plugins: { legend: { display: false }, annotation: { annotations: ann },
-        tooltip: { displayColors: false, callbacks: { title: (it) => dt(new Date(it[0].parsed.x).toISOString().slice(0, 10)),
-          label: (it) => it.dataset.label === "Prijs" ? "Prijs " + usd(it.parsed.y) : kind === "fng" ? `gem. 7 d: ${it.parsed.y} · ${fngLabel(it.parsed.y)}` : kind === "oi" ? nf0.format(it.parsed.y) + " BTC" : pct4(it.parsed.y) } } },
-    },
-  });
-  $("#sent-note").textContent = note;
-}
-async function syncDeriv() {
-  const get = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
-  await Promise.allSettled([
-    get("https://api.bybit.com/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1d&limit=200").then((j) => { S.oiHist = j.result.list.map((x) => [+x.timestamp, +x.openInterest]).reverse(); }),
-    get("https://api.bybit.com/v5/market/funding/history?category=linear&symbol=BTCUSDT&limit=200").then((j) => { S.fundHist = j.result.list.map((x) => [+x.fundingRateTimestamp, +x.fundingRate]).reverse(); }),
-    get("https://api.alternative.me/fng/?limit=1").then((j) => { S.fngLive = +j.data[0].value; }),
-  ]);
-  renderSentiment(); if (S.charts.sent) buildSentChart();
-}
-
 /* ---------------------------------------------------------------- GRAFIEK */
 const LOG_TICKS = [0.01, 0.1, 1, 10, 100, 1000, 10000, 100000, 1000000];
 const tickLabel = (v) => (v >= 1000 ? "$" + nf0.format(v / 1000) + "k" : "$" + String(v).replace(".", ","));
@@ -1065,7 +951,7 @@ function renderLog() {
 function showTab(t) {
   document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + t));
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildSentChart(); } // pas bouwen als de tab zichtbaar is
+  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop() } // pas bouwen als de tab zichtbaar is
   if (t === "halvings" && !S.charts.overlay) buildOverlay();
   try { localStorage.setItem("btc-tab", t); } catch (e) {}
   window.scrollTo(0, 0);
@@ -1094,7 +980,6 @@ function wire() {
     const l = b.dataset.l; wkLayers[l] = !wkLayers[l]; b.classList.toggle("on", wkLayers[l]);
     buildWeekly();
   });
-  $("#sent-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) buildSentChart(b.dataset.k); });
   $("#ind-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) buildIndChart(b.dataset.i); });
   $("#ev-filter").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -1102,7 +987,7 @@ function wire() {
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildSentChart(); } if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop() } if (S.charts.overlay) buildOverlay();
   });
 }
 
