@@ -10,19 +10,23 @@
  * beslist LONG / SHORT / WAIT en kiest 3×, 5× of 7× hefboom op basis van de sterkte van de score.
  * Filters (v2, getest op 9 marktfases 2022–2026): alleen in de richting van een duidelijke dagtrend
  * (EMA20 vs EMA50 op de dagkaars, >2% uit elkaar) en alleen bij ADX(1h) ≥ 20.
- * Risico: 5% van de balans per trade, stop op 3× ATR. TP1 = 1,5R (33% sluiten, stop naar break-even),
+ * Risico: 2,5% van de balans per trade, stop op 3× ATR. TP1 = 1,5R (33% sluiten, stop naar break-even),
  * TP2 = 3R (25% sluiten), rest met trailing stop (3× ATR). Kosten: 0,055% taker fee + funding.
  * De status staat in localStorage; bij het openen speelt de bot de gemiste kaarsen na.
  */
 "use strict";
 (function () {
   const TF = 60, TFMS = TF * 60000, KEY = "btc-paperbot-v2";
-  const START_BAL = 1000, RISK = 0.05, FEE = 0.00055, MM = 0.005, WARMUP = 300;
+  const START_BAL = 1000, RISK = 0.025, FEE = 0.00055, MM = 0.005, WARMUP = 300;
   // Orders: instap met een limietorder (maker-fee) op een pullback van PULL × ATR onder (long) / boven (short) de slotkoers,
   // TTL uur geldig. TP1/TP2 zijn ook limietorders (maker). Stops blijven stop-market (taker). PULL < 0 = market-instap.
   // Getest (9 fases): pullback-instap (0–1,5× ATR, met/zonder market-terugval) was gemiddeld níet beter dan market,
   // omdat de sterkste bewegingen vaak niet terugkomen en dus gemist worden. TP-limietorders helpen wel een beetje.
   const MAKER = 0.0002, PULL = -1, TTL = 4, LIMIT_TP = true, FALLBACK = false;
+  // Range-modus: als de dagtrend neutraal is (zijwaartse markt) handelt de bot terug naar het midden (mean reversion):
+  // long onder de onderste / short boven de bovenste 1u-Bollinger-band (n, k) met RSI-uiterste. Kleiner risico, vaste doelen, tijdstop.
+  // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
+  const RG = { on: false, n: 20, k: 2, lo: 30, hi: 70, risk: 0.5, stop: 2, ttl: 24, lev: 3 };
   const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
   const NAMES = { trend: "Trend-agent", mom: "Momentum-agent", vol: "Volume-agent", liq: "Liquidatie-agent", fund: "Funding/OI-agent" };
   const API = "https://api.bybit.com/v5/market/";
@@ -144,6 +148,9 @@
     // OBV, volume-gemiddelde, VWAP over 24 u (96 kaarsen)
     let o = 0; I.obv = c.map((x, i) => (o += i ? Math.sign(x - c[i - 1]) * v[i] : 0)); I.obvE = ema(I.obv, 20);
     I.vS = sma(v, 20);
+    { const n = RG.n, m = sma(c, n); I.bbM = m; I.bbU = new Array(c.length); I.bbL = new Array(c.length);
+      for (let i = 0; i < c.length; i++) { const j0 = Math.max(0, i - n + 1); let q = 0; for (let j = j0; j <= i; j++) q += (c[j] - m[i]) ** 2;
+        const sd = Math.sqrt(q / (i - j0 + 1)); I.bbU[i] = m[i] + RG.k * sd; I.bbL[i] = m[i] - RG.k * sd; } }
     let sp = 0, sv = 0; I.vwap = C.map((kk, i) => { const tp = (kk.h + kk.l + kk.c) / 3; sp += tp * kk.v; sv += kk.v; if (i >= 96) { const q = C[i - 96]; sp -= ((q.h + q.l + q.c) / 3) * q.v; sv -= q.v; } return sv ? sp / sv : kk.c; });
     return I;
   }
@@ -250,13 +257,21 @@
     let act = "WAIT";
     if (comp >= 30 && agree >= 3 && ag.trend.s > -20 && reg === 1 && adxOk) act = "LONG";
     else if (comp <= -30 && agree >= 3 && ag.trend.s < 20 && reg === -1 && adxOk) act = "SHORT";
-    const a = Math.abs(comp), lev = a < 45 ? 3 : a < 60 ? 5 : 7;
-    const why = act !== "WAIT" ? `${agree}/5 agents akkoord · met de dagtrend mee · ${lev}× hefboom`
+    let mode = "trend";
+    if (act === "WAIT" && RG.on && reg === 0) {
+      const R = I.rsi[i], cc = I.c[i];
+      if (cc < I.bbL[i] && R < RG.lo && comp > -50) { act = "LONG"; mode = "range"; }
+      else if (cc > I.bbU[i] && R > RG.hi && comp < 50) { act = "SHORT"; mode = "range"; }
+    }
+    const a = Math.abs(comp), lev = mode === "range" ? RG.lev : a < 45 ? 3 : a < 60 ? 5 : 7;
+    const why = mode === "range" ? `Range-modus: koers ${act === "LONG" ? "onder de onderste" : "boven de bovenste"} Bollinger-band en RSI ${I.rsi[i].toFixed(0)} → terug naar het midden · ${lev}×`
+      : act !== "WAIT" ? `${agree}/5 agents akkoord · met de dagtrend mee · ${lev}× hefboom`
       : a < 30 ? `score ${comp} is te zwak (drempel ±30)` : agree < 3 ? `maar ${agree}/5 agents akkoord (min. 3)`
       : (sign > 0 ? ag.trend.s <= -20 : ag.trend.s >= 20) ? "de trend-agent blokkeert"
-      : reg === 0 ? `${sign > 0 ? "long" : "short"}-signaal, maar geen duidelijke dagtrend`
+      : reg === 0 ? (RG.on ? `geen duidelijke dagtrend → range-modus wacht op een uiterste (Bollinger-band + RSI)` : `${sign > 0 ? "long" : "short"}-signaal, maar geen duidelijke dagtrend`)
       : reg !== sign ? `${sign > 0 ? "long" : "short"} tegen de dagtrend in is niet toegestaan` : `ADX ${adx.toFixed(0)} < 20: te weinig trend`;
-    return { t: C[i].t + TFMS, p: C[i].c, atr: I.atr[i], ag, comp, agree, act, lev, why, reg, sp, adx };
+    return { t: C[i].t + TFMS, p: C[i].c, atr: I.atr[i], ag, comp, agree, act, lev, why, reg, sp, adx, mode,
+      tp1: I.bbM[i], tp2: act === "LONG" ? I.bbU[i] : I.bbL[i] };
   }
 
   /* ------------------------------------------------------------ positiebeheer */
@@ -264,8 +279,9 @@
   const equity = (p) => B.st.bal + (B.st.pos && p ? upnl(B.st.pos, p) : 0);
   function place(d) {
     const s = B.st, dir = d.act === "LONG" ? 1 : -1;
-    if (PULL < 0) return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp }, d.p, d.t, false);
-    s.order = { side: d.act, lim: d.p - dir * PULL * d.atr, atr: d.atr, lev: d.lev, t: d.t, exp: d.t + TTL * TFMS, score: d.comp, p0: d.p };
+    const o = { side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2 };
+    if (PULL < 0) return openAt(o, d.p, d.t, false);
+    s.order = { ...o, lim: d.p - dir * PULL * d.atr, t: d.t, exp: d.t + TTL * TFMS, p0: d.p };
     logE(d.t, `Limietorder ${d.act} ${d.lev}× @ ${fp(s.order.lim)} (pullback ${String(PULL).replace(".", ",")}× ATR, koers ${fp(d.p)}) · ${TTL} u geldig · score ${d.comp}`);
   }
   function cancelOrder(t, why, expired) { const o = B.st.order; if (!o) return; B.st.order = null; B.st.oexp = (B.st.oexp || 0) + (expired ? 1 : 0); B.st.lastExp = expired ? o.side : null; logE(t, `Limietorder ${o.side} @ ${fp(o.lim)} geannuleerd (${why})`); }
@@ -282,17 +298,20 @@
   }
   function openAt(o, e, t, maker) {
     const s = B.st, d = { act: o.side, atr: o.atr, lev: o.lev, comp: o.score, t }, dir = d.act === "LONG" ? 1 : -1;
-    let dist = Math.max(3 * d.atr, e * 0.008);
+    const rg = o.mode === "range";
+    let dist = rg ? Math.max(RG.stop * d.atr, e * 0.006) : Math.max(3 * d.atr, e * 0.008);
     const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
-    let qty = (s.bal * RISK) / dist;
+    let qty = (s.bal * RISK * (rg ? RG.risk : 1)) / dist;
     const maxN = s.bal * d.lev * 0.95; if (qty * e > maxN) qty = maxN / e;
     const fee = qty * e * (maker ? MAKER : FEE);
     s.bal -= fee;
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
-      tp1: e + dir * 1.5 * dist, tp2: e + dir * 3 * dist, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
+      tp1: rg ? (dir * (o.tp1 - e) > 0 ? o.tp1 : e + dir * 0.5 * dist) : e + dir * 1.5 * dist,
+      tp2: rg ? (dir * (o.tp2 - e) > dir * (o.tp1 - e) && dir * (o.tp2 - e) > 0 ? o.tp2 : e + dir * 1.5 * dist) : e + dir * 3 * dist,
+      mode: rg ? "range" : "trend", tstop: rg ? t + RG.ttl * TFMS : null, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
       t: d.t, score: d.comp, pnl: -fee, fund: 0, venue: pickVenue(d.act, t).v, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
     const pv = pickVenue(d.act, t);
-    logE(d.t, `${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · funding via ${VENUES[pv.v]}${pv.r != null ? ` (${sg(pv.r * 100, 4)}%)` : ""} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
+    logE(d.t, `${rg ? "Range-" : ""}${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · funding via ${VENUES[pv.v]}${pv.r != null ? ` (${sg(pv.r * 100, 4)}%)` : ""} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
   }
   function closePart(frac, price, t, reason, maker) {
     const s = B.st, pos = s.pos, dir = pos.side === "LONG" ? 1 : -1;
@@ -304,7 +323,7 @@
   function finish(t, reason, price) {
     const s = B.st, pos = s.pos, R = pos.pnl / (pos.R * pos.q0);
     const how = [pos.tp1Hit && "TP1", pos.tp2Hit && "TP2", reason].filter(Boolean).join(" + ");
-    s.trades.unshift({ side: pos.side, entry: pos.entry, exit: price, lev: pos.lev, t0: pos.t, t1: t, pnl: pos.pnl, R, how, score: pos.score, venue: pos.venue, fund: pos.fund });
+    s.trades.unshift({ side: pos.side, entry: pos.entry, exit: price, lev: pos.lev, t0: pos.t, t1: t, pnl: pos.pnl, R, how, score: pos.score, venue: pos.venue, fund: pos.fund, mode: pos.mode || "trend" });
     s.trades = s.trades.slice(0, 200);
     if (pos.pnl < 0) s.cool = { side: pos.side, until: t + 2 * TFMS }; // even niet opnieuw dezelfde kant op na verlies
     s.pos = null;
@@ -316,16 +335,17 @@
     const L = pos.side === "LONG";
     if (L ? lo <= pos.sl : hi >= pos.sl) { closePart(1, pos.sl, t, pos.trail ? "trailing stop" : pos.tp1Hit ? "break-even" : "stop loss"); return true; }
     let changed = false;
+    const rg = pos.mode === "range";
     if (!pos.tp1Hit && (L ? hi >= pos.tp1 : lo <= pos.tp1)) {
-      pos.tp1Hit = true; closePart(0.33, pos.tp1, t, "TP1", LIMIT_TP); if (!s.pos) return true;
-      pos.sl = pos.entry * (1 + (L ? 1 : -1) * 2 * FEE); logE(t, `TP1 geraakt @ ${fp(pos.tp1)} → 33% gesloten, stop naar break-even`); changed = true;
+      pos.tp1Hit = true; closePart(rg ? 0.5 : 0.33, pos.tp1, t, "TP1", LIMIT_TP); if (!s.pos) return true;
+      pos.sl = pos.entry * (1 + (L ? 1 : -1) * 2 * FEE); logE(t, `TP1 geraakt @ ${fp(pos.tp1)} → ${rg ? 50 : 33}% gesloten, stop naar break-even`); changed = true;
     }
     if (pos.tp1Hit && !pos.tp2Hit && (L ? hi >= pos.tp2 : lo <= pos.tp2)) {
-      pos.tp2Hit = true; closePart(0.25, pos.tp2, t, "TP2", LIMIT_TP); if (!s.pos) return true;
+      pos.tp2Hit = true; closePart(rg ? 1 : 0.25, pos.tp2, t, "TP2", LIMIT_TP); if (!s.pos) return true;
       logE(t, `TP2 geraakt @ ${fp(pos.tp2)} → 25% gesloten, trailing stop voor de rest`); changed = true;
     }
     pos.best = L ? Math.max(pos.best, hi) : Math.min(pos.best, lo);
-    if (pos.tp1Hit) {
+    if (pos.tp1Hit && !rg) {
       const tr = L ? pos.best - 3 * pos.atr : pos.best + 3 * pos.atr;
       if (L ? tr > pos.sl : tr < pos.sl) { pos.sl = tr; pos.trail = true; changed = true; }
     }
@@ -346,7 +366,7 @@
     if (s.pos || s.order || d.act === "WAIT" || s.bal < 50) return;
     if (s.cool && d.t < s.cool.until && s.cool.side === d.act) return;
     const fb = FALLBACK && s.lastExp === d.act; s.lastExp = null;
-    if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp }, d.p, d.t, false); }
+    if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2 }, d.p, d.t, false); }
     place(d);
   }
   function mark(t, p) {
@@ -354,7 +374,7 @@
     s.eq.push([t, Math.round(e * 100) / 100]); if (s.eq.length > 3000) s.eq = s.eq.slice(-3000);
     s.peak = Math.max(s.peak, e); s.maxDD = Math.max(s.maxDD, (1 - e / s.peak) * 100);
   }
-  const slim = (d) => ({ t: d.t, p: d.p, comp: d.comp, agree: d.agree, act: d.act, lev: d.lev, why: d.why, reg: d.reg, sp: d.sp, adx: d.adx, ag: Object.fromEntries(Object.entries(d.ag).map(([k, v]) => [k, { s: v.s, r: v.r }])) });
+  const slim = (d) => ({ t: d.t, p: d.p, comp: d.comp, agree: d.agree, act: d.act, lev: d.lev, why: d.why, reg: d.reg, sp: d.sp, adx: d.adx, mode: d.mode, ag: Object.fromEntries(Object.entries(d.ag).map(([k, v]) => [k, { s: v.s, r: v.r }])) });
 
   function processCandles() {
     const s = B.st, C = B.C;
@@ -368,7 +388,8 @@
     const caught = C.length - first;
     for (let i = first; i < C.length; i++) {
       const k = C[i];
-      if (s.pos) { payFunding(k); stepPrice(k.h, k.l, k.t + TFMS); }
+      if (s.pos) { payFunding(k); stepPrice(k.h, k.l, k.t + TFMS);
+        if (s.pos && s.pos.mode === "range" && !s.pos.tp1Hit && k.t + TFMS >= s.pos.tstop) closePart(1, k.c, k.t + TFMS, "tijdstop"); }
       else if (s.order) { if (k.t >= s.order.exp) cancelOrder(k.t, "niet gevuld binnen " + TTL + " u", true); else checkOrder(k, k.t + TFMS); }
       const d = decide(I, C, i, i === C.length - 1);
       s.lastDec = slim(d);
