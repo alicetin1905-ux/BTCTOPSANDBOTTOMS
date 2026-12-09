@@ -904,7 +904,8 @@
     const sub = $b("bot-sub");
     if (sub) sub.innerHTML = B.remote ? `Draait elk ${TF === 30 ? "half uur" : "uur"} op de server (GitHub), ook als de app dicht is · laatste run ${s.srv ? hm(s.srv.ran) : "–"} · volgende ~${tm(srvNext())} · koersdata OKX BTC-USDT-perp${B.rErr ? ` · <span class="down">server-status niet bijgewerkt (${B.rErr})</span>` : ""}<br>Papiergeld · er worden geen echte orders geplaatst`
       : "Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst · draait in de app (de server heeft nog niet gedraaid)";
-    const btns = document.querySelector("#bot .bot-btns"); if (btns) btns.hidden = !!B.remote;
+    $b("bot-reset").textContent = B.remote ? "↺ Server-bot resetten" : "↺ Reset naar 1.000 USDT";
+    $b("bot-pause").hidden = !!B.remote; // pauzeren kan alleen in de app-bot; de server-bot reset je via GitHub (zie de resetknop)
     const nl = nowLine(s, d, u);
     $b("bot-hero").innerHTML = `<div class="bhero"><div><div class="k">Balans</div><div class="bbig">${usdt(e)}</div>
         <div class="s"><b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b> sinds ${new Date(s.start).toLocaleDateString("nl-BE", { day: "numeric", month: "short" })} · start 1.000 USDT</div></div></div>
@@ -1001,6 +1002,10 @@
     $b("bot-main").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("#bot-net .nn")) { e.preventDefault(); pick(e); } });
     $b("bot-pause").addEventListener("click", () => { B.st.paused = !B.st.paused; logE(Date.now(), B.st.paused ? "Gepauzeerd: geen nieuwe trades" : "Hervat"); save(); render(true); });
     $b("bot-reset").addEventListener("click", () => {
+      if (B.remote) { // de status staat op de server: een reset hier zou bij de volgende ophaalbeurt gewoon terugkomen
+        if (confirm("De bot draait op de server, dus resetten gebeurt daar.\n\nOp de GitHub-pagina die nu opent: tik op 'Run workflow', vink 'Bot resetten' aan en tik op de groene knop. Na ±1 minuut start de bot opnieuw met 1.000 USDT.\n\nLet op: staan de trend en de agents dan nog dezelfde kant op, dan opent hij meteen weer een trade (aan de dan geldende prijs).")) window.open("https://github.com/alicetin1905-ux/BTCTOPSANDBOTTOMS/actions/workflows/paperbot.yml", "_blank", "noopener");
+        return;
+      }
       if (!confirm("Bot resetten naar 1.000 USDT? Alle trades en de open positie worden gewist.")) return;
       B.st = fresh(); save(); B.chart?.destroy(); B.chart = null; cycle();
     });

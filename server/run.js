@@ -53,6 +53,7 @@ async function ntfy(title, body, tags) {
   const TFMS = K.TF * 60e3; BAR = OIP = K.TF === 60 ? "1H" : K.TF + "m";
 
   let st = null; try { st = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch (e) {}
+  if (process.env.RESET === "true") { st = null; console.log("Reset gevraagd: alle trades en de open positie gewist"); }
   if (!st || !st.bal) { st = K.fresh(); console.log("Nieuwe bot met 1.000 USDT"); }
   const before = { pos: st.pos ? st.pos.t : null, tr: st.trades[0] ? st.trades[0].t1 : null, reg: st.lastDec ? st.lastDec.reg : null };
 

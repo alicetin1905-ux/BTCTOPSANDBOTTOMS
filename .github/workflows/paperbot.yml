@@ -6,7 +6,12 @@ name: Paper bot (elk half uur)
 on:
   schedule:
     - cron: "3,33 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      reset:
+        description: "Bot resetten naar 1.000 USDT (alle trades en de open positie wissen)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,6 +26,7 @@ jobs:
     timeout-minutes: 10
     env:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      RESET: ${{ inputs.reset }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
