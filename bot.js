@@ -5,7 +5,8 @@
  * meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht. 5% risico, max 3×,
  * marge per positie tussen 20% en 50% van de balans.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
- * De agents hieronder rekenen nog mee als informatie op het scherm, maar beslissen niet meer.
+ * De agents bepalen mee of er ingestapt wordt: alleen als hun totaalscore in de richting van de schakelaar wijst
+ * (long: score ≥ 0, short: score ≤ 0). Uitstappen gebeurt door de stop of door de schakelaar.
  *
  * 1 hoofdagent + 5 subagenten op 1-uurskaarsen van Bybit BTCUSDT.P:
  *   1. Trend      EMA 20/50/200, EMA-helling, Supertrend, ADX
@@ -35,7 +36,9 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 0.2, mMax: 0.5 }; // marge per positie 20–50% van de balans
+  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 0.2, mMax: 0.5, agT: 0, agN: 0 }; // marge per positie 20–50% van de balans
+  // agT: instap alleen als de agents-score in de richting van de schakelaar minstens agT is (null = agents beslissen niet mee);
+  // agN: en minstens agN agents in die richting. Sluiten gebeurt altijd door stop of schakelaar.
   // 12u-kaarsen uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
   function switchBars(C) {
     const P = SWITCH.hours * 36e5, bars = [], idx = new Map();
@@ -288,10 +291,14 @@
     const sign = Math.sign(comp), agree = Object.values(ag).filter((a) => Math.sign(a.s) === sign && Math.abs(a.s) >= 10).length;
     if (SWITCH.on) {
       const b = I.sw.at(C[i].t), reg = b ? b.reg : 0, act = reg > 0 ? "LONG" : reg < 0 ? "SHORT" : "WAIT";
+      const dirScore = reg * comp, nDir = reg ? Object.values(ag).filter((a) => Math.sign(a.s) === reg && Math.abs(a.s) >= 10).length : 0;
+      const enter = reg !== 0 && (SWITCH.agT == null || (dirScore >= SWITCH.agT && nDir >= SWITCH.agN));
       const why = act === "WAIT" ? "schakelaar op WAIT: geen duidelijke trend op de 12u-kaart → geen positie"
-        : `schakelaar op ${act} → ${act.toLowerCase()} vasthouden met meeschuivende stop (${String(SWITCH.mult).replace(".", ",")}× 12u-ATR)`;
+        : SWITCH.agT == null ? `schakelaar op ${act} → ${act.toLowerCase()} vasthouden met meeschuivende stop (${String(SWITCH.mult).replace(".", ",")}× 12u-ATR)`
+        : enter ? `schakelaar op ${act} en agents bevestigen (${comp > 0 ? "+" : ""}${comp}, ${nDir}/5 mee) → ${act.toLowerCase()}`
+        : `schakelaar op ${act}, maar agents bevestigen niet (${comp > 0 ? "+" : ""}${comp}, ${nDir}/5 mee; nodig ${reg > 0 ? "≥ " + (SWITCH.agT ? "+" : "") : "≤ " + (SWITCH.agT ? "−" : "")}${Math.abs(SWITCH.agT)}${SWITCH.agN ? ` en ${SWITCH.agN}/5` : ""}) → wachten`;
       return { t: C[i].t + TFMS, p: C[i].c, atr: b ? b.atr : I.atr[i], ag, comp, agree, act, lev: SWITCH.lev, why, reg, sp: b ? b.sp : null, adx: I.adx[i],
-        mode: "hold", sl: b && reg ? C[i].c - reg * SWITCH.mult * b.atr : null, swT: b ? b.t : null };
+        mode: "hold", enter, nDir, sl: b && reg ? C[i].c - reg * SWITCH.mult * b.atr : null, swT: b ? b.t : null };
     }
     // dagtrend: bull = EMA20 > 2% boven EMA50 en slot boven EMA50; bear = omgekeerd; anders neutraal (niet handelen)
     const dd = dailyAt(C[i].t), sp = dd ? dd.e20 / dd.e50 - 1 : 0;
@@ -427,6 +434,7 @@
     if (s.order && d.act !== "WAIT" && d.act !== s.order.side) cancelOrder(d.t, "signaal draait");
     if (d.act === "WAIT") s.lastExp = null;
     if (s.pos || s.order || d.act === "WAIT" || s.bal < 50) return;
+    if (d.mode === "hold" && !d.enter) return; // agents bevestigen (nog) niet
     if (d.mode !== "hold" && s.cool && d.t < s.cool.until && s.cool.side === d.act) return;
     const fb = FALLBACK && s.lastExp === d.act; s.lastExp = null;
     if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2, sl: d.sl }, d.p, d.t, false); }
@@ -552,11 +560,11 @@
       if (d.mode === "hold") {
         const swCol = d.reg > 0 ? "up" : d.reg < 0 ? "down" : "";
         $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Schakelaar (12u-kaart) · controle ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
-          <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Agents (info)</div><div class="v">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
+          <div class="s">${d.why}</div></div><div class="bscore"><div class="k">${SWITCH.agT == null ? "Agents (info)" : "Agents"}</div><div class="v" style="color:${d.reg && d.comp * d.reg >= (SWITCH.agT ?? 1e9) ? col : "var(--muted)"}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
           <div class="bswitch">${["LONG", "WAIT", "SHORT"].map((x) => `<span class="${x === d.act ? "on " + (x === "LONG" ? "l" : x === "SHORT" ? "s" : "w") : ""}">${x}</span>`).join("")}</div>
           <div class="breg">12u-kaars ${d.swT ? hm(d.swT) + "–" + new Date(d.swT + 12 * 36e5).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" }) : "–"}: EMA20 <b class="${swCol}">${d.sp != null ? sg(d.sp * 100, 2) + "%" : "–"}</b> t.o.v. EMA50
             <span class="muted">· LONG boven +1% en slot boven EMA50 · SHORT onder −1% en slot onder EMA50 · anders WAIT</span></div>
-          <div class="bot-next">Volgende controle om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · de stand kan alleen wisselen na het sluiten van een 12u-kaars (om 00:00 en 12:00 UTC)</div>`;
+          <div class="bot-next">Volgende controle om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · de stand kan alleen wisselen na het sluiten van een 12u-kaars (om 00:00 en 12:00 UTC)${SWITCH.agT != null ? ` · instap pas als de agents-score ${SWITCH.agT ? "minstens " + SWITCH.agT + " " : ""}mee de kant van de schakelaar op wijst (long: ≥ ${SWITCH.agT}, short: ≤ ${-SWITCH.agT || 0})` : ""}</div>`;
       } else
       $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Hoofdagent · analyse ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
         <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Totaalscore</div><div class="v" style="color:${col}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
@@ -564,7 +572,7 @@
           <span class="muted">· EMA20 ${d.sp != null ? sg(d.sp * 100, 1) + "%" : "–"} t.o.v. EMA50 · ADX ${d.adx != null ? d.adx.toFixed(0) : "–"}</span></div>
         <div class="bgauge">${bar(d.comp)}<span style="left:35%"></span><span style="left:65%"></span></div>
         <div class="bot-next">Volgende analyse om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · drempel ±30 · hefboom 3× (30+) · 5× (45+) · 7× (60+)</div>`;
-      $b("bot-agents").innerHTML = (d.mode === "hold" ? `<div class="k muted" style="font-size:11px">Agents — alleen ter informatie, ze beslissen niet mee</div>` : "") + Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">(${Math.round(W[k] * 100)}%)</span></span>
+      $b("bot-agents").innerHTML = (d.mode === "hold" ? `<div class="k muted" style="font-size:11px">${SWITCH.agT == null ? "Agents — alleen ter informatie, ze beslissen niet mee" : "Agents — bepalen mee óf en wanneer er ingestapt wordt, binnen de richting van de schakelaar"}</div>` : "") + Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">(${Math.round(W[k] * 100)}%)</span></span>
         <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
     } else $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`;
     $b("bot-trades").innerHTML = s.trades.length ? `<div class="k" style="margin-bottom:4px">Laatste trades</div>` + s.trades.slice(0, 12).map((t) =>
