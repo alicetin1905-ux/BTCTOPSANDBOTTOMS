@@ -2,8 +2,8 @@
  *
  * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 12-uurskaart (EMA20 vs EMA50 met 1% marge, op de laatst
  * afgesloten 12u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
- * meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht. 5% risico, max 3×,
- * marge per positie tussen 20% en 50% van de balans.
+ * meeschuivende stop op 2,5× de 12u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
+ * de positie dicht. 10× hefboom, grootte zo dat een stop 5% van de balans kost.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents bepalen mee of er ingestapt wordt: alleen als hun totaalscore in de richting van de schakelaar wijst
  * (long: score ≥ 0, short: score ≤ 0). Uitstappen gebeurt door de stop of door de schakelaar.
@@ -36,7 +36,7 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 0.2, mMax: 0.5, agT: 0, agN: 0 }; // marge per positie 20–50% van de balans
+  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 10× hefboom; grootte puur uit 5% risico (geen margegrens)
   // agT: instap alleen als de agents-score in de richting van de schakelaar minstens agT is (null = agents beslissen niet mee);
   // agN: en minstens agN agents in die richting. Sluiten gebeurt altijd door stop of schakelaar.
   // 12u-kaarsen uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
