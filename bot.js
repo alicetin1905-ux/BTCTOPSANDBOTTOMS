@@ -26,7 +26,9 @@
   // Range-modus: als de dagtrend neutraal is (zijwaartse markt) handelt de bot terug naar het midden (mean reversion):
   // long onder de onderste / short boven de bovenste 1u-Bollinger-band (n, k) met RSI-uiterste. Kleiner risico, vaste doelen, tijdstop.
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
-  const RG = { on: false, n: 20, k: 2, lo: 30, hi: 70, risk: 0.5, stop: 2, ttl: 24, lev: 3 };
+  // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
+  // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
+  const RG = { on: false, type: "bb", n: 20, k: 2, lo: 30, hi: 70, risk: 0.5, stop: 2, ttl: 24, lev: 3, lstop: 1, rr: 1.5, rel: 2, lttl: 72 };
   const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
   const NAMES = { trend: "Trend-agent", mom: "Momentum-agent", vol: "Volume-agent", liq: "Liquidatie-agent", fund: "Funding/OI-agent" };
   const API = "https://api.bybit.com/v5/market/";
@@ -207,6 +209,19 @@
     }
     return cl;
   }
+  // grootste long-liq cluster onder en short-liq cluster boven de prijs (bakjes van 0,5%, binnen ±10%)
+  function liqLevels(C, i) {
+    const p = C[i].c, bw = p * 0.005, bins = new Map();
+    for (const x of liqClusters(C, i)) {
+      if (Math.abs(x.p / p - 1) > 0.1 || (x.side === "long") !== (x.p < p)) continue;
+      const key = Math.round(x.p / bw), b = bins.get(key) || { p: 0, usd: 0, side: x.side }, u = x.q * x.p;
+      b.p += x.p * u; b.usd += u; bins.set(key, b);
+    }
+    let up = null, dn = null, tot = 0;
+    for (const b of bins.values()) { b.p /= b.usd || 1; tot += b.usd; if (b.side === "short" && (!up || b.usd > up.usd)) up = b; if (b.side === "long" && (!dn || b.usd > dn.usd)) dn = b; }
+    return { up, dn, avg: bins.size ? tot / bins.size : 0 };
+  }
+  let lvCache = { i: -1, v: null };
   function agLiq(C, i, live) {
     const cl = liqClusters(C, i), p = C[i].c, bins = new Map(); let up = 0, dn = 0;
     for (const x of cl) {
@@ -257,21 +272,36 @@
     let act = "WAIT";
     if (comp >= 30 && agree >= 3 && ag.trend.s > -20 && reg === 1 && adxOk) act = "LONG";
     else if (comp <= -30 && agree >= 3 && ag.trend.s < 20 && reg === -1 && adxOk) act = "SHORT";
-    let mode = "trend";
-    if (act === "WAIT" && RG.on && reg === 0) {
+    let mode = "trend", rTp1 = I.bbM[i], rTp2 = null, rSl = null, rWhy = "";
+    if (act === "WAIT" && RG.on && reg === 0 && RG.type === "bb") {
       const R = I.rsi[i], cc = I.c[i];
       if (cc < I.bbL[i] && R < RG.lo && comp > -50) { act = "LONG"; mode = "range"; }
       else if (cc > I.bbU[i] && R > RG.hi && comp < 50) { act = "SHORT"; mode = "range"; }
+      if (mode === "range") { rTp2 = act === "LONG" ? I.bbU[i] : I.bbL[i]; rWhy = `koers ${act === "LONG" ? "onder de onderste" : "boven de bovenste"} Bollinger-band en RSI ${R.toFixed(0)} → terug naar het midden`; }
+    }
+    if (act === "WAIT" && RG.on && reg === 0 && RG.type === "liq") {
+      const lv = lvCache.i === i - 1 ? lvCache.v : liqLevels(C, i - 1); // clusters vóór deze kaars
+      lvCache = { i, v: liqLevels(C, i) };
+      const k = C[i], at = I.atr[i], big = (b) => b && b.usd >= RG.rel * lv.avg;
+      if (big(lv.dn) && big(lv.up) && k.l < lv.dn.p && k.c > lv.dn.p) {
+        const sl = k.l - RG.lstop * at, rr = (lv.up.p - k.c) / (k.c - sl);
+        if (rr >= RG.rr) { act = "LONG"; mode = "range"; rSl = sl; rTp2 = lv.up.p; rTp1 = (k.c + lv.up.p) / 2;
+          rWhy = `long-liq cluster ~${usdM(lv.dn.usd)} op ${fp(lv.dn.p)} weggeveegd → doel short-liq cluster ~${usdM(lv.up.usd)} op ${fp(lv.up.p)}`; }
+      } else if (big(lv.dn) && big(lv.up) && k.h > lv.up.p && k.c < lv.up.p) {
+        const sl = k.h + RG.lstop * at, rr = (k.c - lv.dn.p) / (sl - k.c);
+        if (rr >= RG.rr) { act = "SHORT"; mode = "range"; rSl = sl; rTp2 = lv.dn.p; rTp1 = (k.c + lv.dn.p) / 2;
+          rWhy = `short-liq cluster ~${usdM(lv.up.usd)} op ${fp(lv.up.p)} weggeveegd → doel long-liq cluster ~${usdM(lv.dn.usd)} op ${fp(lv.dn.p)}`; }
+      }
     }
     const a = Math.abs(comp), lev = mode === "range" ? RG.lev : a < 45 ? 3 : a < 60 ? 5 : 7;
-    const why = mode === "range" ? `Range-modus: koers ${act === "LONG" ? "onder de onderste" : "boven de bovenste"} Bollinger-band en RSI ${I.rsi[i].toFixed(0)} → terug naar het midden · ${lev}×`
+    const why = mode === "range" ? `Range-modus: ${rWhy} · ${lev}×`
       : act !== "WAIT" ? `${agree}/5 agents akkoord · met de dagtrend mee · ${lev}× hefboom`
       : a < 30 ? `score ${comp} is te zwak (drempel ±30)` : agree < 3 ? `maar ${agree}/5 agents akkoord (min. 3)`
       : (sign > 0 ? ag.trend.s <= -20 : ag.trend.s >= 20) ? "de trend-agent blokkeert"
-      : reg === 0 ? (RG.on ? `geen duidelijke dagtrend → range-modus wacht op een uiterste (Bollinger-band + RSI)` : `${sign > 0 ? "long" : "short"}-signaal, maar geen duidelijke dagtrend`)
+      : reg === 0 ? (RG.on ? `geen duidelijke dagtrend → range-modus wacht op ${RG.type === "liq" ? "een sweep van een groot liquidatiecluster" : "een uiterste (Bollinger-band + RSI)"}` : `${sign > 0 ? "long" : "short"}-signaal, maar geen duidelijke dagtrend`)
       : reg !== sign ? `${sign > 0 ? "long" : "short"} tegen de dagtrend in is niet toegestaan` : `ADX ${adx.toFixed(0)} < 20: te weinig trend`;
     return { t: C[i].t + TFMS, p: C[i].c, atr: I.atr[i], ag, comp, agree, act, lev, why, reg, sp, adx, mode,
-      tp1: I.bbM[i], tp2: act === "LONG" ? I.bbU[i] : I.bbL[i] };
+      tp1: rTp1, tp2: rTp2, sl: rSl };
   }
 
   /* ------------------------------------------------------------ positiebeheer */
@@ -279,7 +309,7 @@
   const equity = (p) => B.st.bal + (B.st.pos && p ? upnl(B.st.pos, p) : 0);
   function place(d) {
     const s = B.st, dir = d.act === "LONG" ? 1 : -1;
-    const o = { side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2 };
+    const o = { side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2, sl: d.sl };
     if (PULL < 0) return openAt(o, d.p, d.t, false);
     s.order = { ...o, lim: d.p - dir * PULL * d.atr, t: d.t, exp: d.t + TTL * TFMS, p0: d.p };
     logE(d.t, `Limietorder ${d.act} ${d.lev}× @ ${fp(s.order.lim)} (pullback ${String(PULL).replace(".", ",")}× ATR, koers ${fp(d.p)}) · ${TTL} u geldig · score ${d.comp}`);
@@ -299,7 +329,7 @@
   function openAt(o, e, t, maker) {
     const s = B.st, d = { act: o.side, atr: o.atr, lev: o.lev, comp: o.score, t }, dir = d.act === "LONG" ? 1 : -1;
     const rg = o.mode === "range";
-    let dist = rg ? Math.max(RG.stop * d.atr, e * 0.006) : Math.max(3 * d.atr, e * 0.008);
+    let dist = rg ? (o.sl != null ? Math.max(Math.abs(e - o.sl), e * 0.004) : Math.max(RG.stop * d.atr, e * 0.006)) : Math.max(3 * d.atr, e * 0.008);
     const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
     let qty = (s.bal * RISK * (rg ? RG.risk : 1)) / dist;
     const maxN = s.bal * d.lev * 0.95; if (qty * e > maxN) qty = maxN / e;
@@ -308,7 +338,7 @@
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
       tp1: rg ? (dir * (o.tp1 - e) > 0 ? o.tp1 : e + dir * 0.5 * dist) : e + dir * 1.5 * dist,
       tp2: rg ? (dir * (o.tp2 - e) > dir * (o.tp1 - e) && dir * (o.tp2 - e) > 0 ? o.tp2 : e + dir * 1.5 * dist) : e + dir * 3 * dist,
-      mode: rg ? "range" : "trend", tstop: rg ? t + RG.ttl * TFMS : null, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
+      mode: rg ? "range" : "trend", tstop: rg ? t + (RG.type === "liq" ? RG.lttl : RG.ttl) * TFMS : null, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
       t: d.t, score: d.comp, pnl: -fee, fund: 0, venue: pickVenue(d.act, t).v, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
     const pv = pickVenue(d.act, t);
     logE(d.t, `${rg ? "Range-" : ""}${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · funding via ${VENUES[pv.v]}${pv.r != null ? ` (${sg(pv.r * 100, 4)}%)` : ""} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
@@ -366,7 +396,7 @@
     if (s.pos || s.order || d.act === "WAIT" || s.bal < 50) return;
     if (s.cool && d.t < s.cool.until && s.cool.side === d.act) return;
     const fb = FALLBACK && s.lastExp === d.act; s.lastExp = null;
-    if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2 }, d.p, d.t, false); }
+    if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp, mode: d.mode, tp1: d.tp1, tp2: d.tp2, sl: d.sl }, d.p, d.t, false); }
     place(d);
   }
   function mark(t, p) {
