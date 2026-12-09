@@ -31,6 +31,7 @@
       <div class="flip" id="price" aria-live="off">–</div>
       <div class="live-sub" id="live-sub"></div>
     </div>
+    <button class="bot-mini" id="bot-mini" onclick="document.getElementById('bot').scrollIntoView({behavior:'smooth',block:'start'})">🤖 Paper bot</button>
 
     <div class="card chart-card wk-card">
       <div class="wk-head">
@@ -53,16 +54,30 @@
 
     <div class="card" id="bot">
       <div class="bot-h"><h2>🤖 Paper Trade Bot</h2><span class="badge" id="bot-status">…</span></div>
-      <div class="muted bot-sub">BTCUSDT.P · schakelaar op de 12u-kaart + 5 agents · papiergeld, geen echte orders</div>
-      <div class="wk-stats" id="bot-kpis"></div>
-      <div class="chart-box beq"><canvas id="bot-eq"></canvas></div>
+      <div class="muted bot-sub">Papiergeld op BTCUSDT.P · er worden geen echte orders geplaatst</div>
+      <div id="bot-hero"></div>
       <div id="bot-pos"></div>
+
+      <h3 class="bsec">Beslissing</h3>
       <div id="bot-main"></div>
-      <div id="bot-agents"></div>
-      <div id="bot-trades"></div>
-      <details class="bot-logw"><summary>Logboek</summary><div id="bot-log"></div></details>
+      <details class="bdet"><summary id="bot-agsum">5 agents</summary><div id="bot-agents"></div></details>
+
+      <h3 class="bsec">Resultaat</h3>
+      <div class="chart-box beq"><canvas id="bot-eq"></canvas></div>
+      <div class="bkpi" id="bot-kpis"></div>
+      <details class="bdet"><summary>Laatste trades</summary><div id="bot-trades"></div></details>
+      <details class="bdet"><summary>Logboek</summary><div id="bot-log"></div></details>
+      <details class="bdet"><summary>Hoe werkt de bot?</summary>
+        <ol class="bhow">
+          <li><b>Richting.</b> Na elke 12-uurskaars kijkt een schakelaar naar de EMA20 en EMA50. Ligt de EMA20 meer dan 1% hoger (en sluit de kaars boven de EMA50): <b class="up">LONG</b>. Meer dan 1% lager (en slot eronder): <b class="down">SHORT</b>. Anders: <b>WAIT</b>, dan neemt de bot geen trade.</li>
+          <li><b>Bevestiging.</b> De 5 agents (trend, momentum, volume, liquidaties, funding/OI) geven samen een score. De bot stapt pas in als die score mee de kant van de schakelaar op wijst: 0 of hoger voor long, 0 of lager voor short. Anders wacht hij en kijkt elk uur opnieuw.</li>
+          <li><b>Positie.</b> Risico 5% van de balans, marge 20–50% van de balans, maximaal 3× hefboom. De stop staat op 2,5× de 12u-ATR en schuift mee als de koers de goede kant op gaat.</li>
+          <li><b>Uitstappen.</b> Bij de stop, of meteen als de schakelaar van stand wisselt.</li>
+          <li><b>Kosten.</b> 0,055% taker-fee per order plus funding, via het contract met de goedkoopste funding (Bybit USDT, Bybit USDC of Binance).</li>
+        </ol>
+        <p class="note">Doorlopende test sept 2020 – dec 2026: +173%, grootste daling 39%, ongeveer 40 trades per jaar, winst in 5 van de 7 jaren (2022 −19%, 2025 −25%). BTC gewoon houden deed in die periode ca. +300%, maar met dalingen tot 77%. De bot draait als de app open is en speelt bij het openen de gemiste uren na. Dit is een simulatie, geen financieel advies.</p>
+      </details>
       <div class="bot-btns"><button id="bot-pause">⏸ Pauze</button><button id="bot-reset">↺ Reset naar 1.000 USDT</button></div>
-      <p class="note">Hoe hij beslist: een schakelaar kijkt naar de laatst afgesloten 12-uurskaars (00:00 en 12:00 UTC). Ligt de EMA20 meer dan 1% boven de EMA50 en sluit de kaars boven de EMA50, dan staat hij op LONG; meer dan 1% eronder en slot eronder: SHORT; anders WAIT. Bij LONG mag de bot alleen long, bij SHORT alleen short, bij WAIT heeft hij geen positie. Binnen die richting beslissen de 5 agents mee: de bot stapt pas in als hun totaalscore mee die kant op wijst (long: score 0 of hoger, short: 0 of lager). Doen ze dat niet, dan wacht hij en kijkt elk uur opnieuw. De stop staat op 2,5× de 12u-ATR en schuift mee met de koers; springt de schakelaar om, dan gaat de positie meteen dicht. Risico 5% van de balans per trade, maximaal 3× hefboom, met een marge per positie van minimaal 20% en maximaal 50% van de balans. Market-orders (taker-fee 0,055%) plus funding, via het contract met de goedkoopste funding (Bybit USDT, Bybit USDC of Binance). Doorlopende test sept 2020 – dec 2026: +173%, grootste daling 39%, ongeveer 40 trades per jaar, winst in 5 van de 7 jaren (2022 −19%, 2025 −25%). Zonder de agents was dat +129% met een daling van 51%. Ter vergelijking: BTC houden deed ca. +300% maar met dalingen tot 77%. De bot draait als de app open is; bij het openen speelt hij de gemiste uren na. Dit is een simulatie, geen financieel advies.</p>
     </div>
   </section>
 

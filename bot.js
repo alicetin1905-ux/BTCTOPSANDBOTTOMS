@@ -526,59 +526,93 @@
     const T = B.st.trades, wins = T.filter((t) => t.pnl > 0), gp = wins.reduce((a, t) => a + t.pnl, 0), gl = -T.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
     return { n: T.length, wr: T.length ? (wins.length / T.length) * 100 : null, pf: gl ? gp / gl : gp ? Infinity : null, avgR: T.length ? T.reduce((a, t) => a + t.R, 0) / T.length : null };
   }
+  const tm = (t) => new Date(t).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
+  const swHours = () => { const d = new Date(); return [0, 12].map((h) => tm(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h))).join(" en "); };
+  const sideCls = (a) => (a === "LONG" ? "l" : a === "SHORT" ? "s" : "w");
+  // één zin: wat doet de bot nu?
+  function nowLine(s, d, u) {
+    if (B.err) return { c: "w", i: "⚠️", t: B.err };
+    if (s.pos) return { c: sideCls(s.pos.side), i: s.pos.side === "LONG" ? "▲" : "▼", t: `In een <b>${s.pos.side} ${s.pos.lev}×</b> sinds ${hm(s.pos.t)}`, sub: "Sluit bij de stop of als de schakelaar wisselt" };
+    if (s.paused) return { c: "w", i: "⏸", t: "<b>Gepauzeerd</b> — geen nieuwe trades" };
+    if (!d) return { c: "w", i: "…", t: "Eerste analyse wordt geladen" };
+    if (d.mode === "hold") {
+      if (!d.reg) return { c: "w", i: "⏸", t: "<b>Geen positie</b> — schakelaar staat op WAIT", sub: "Geen duidelijke trend op de 12u-kaart" };
+      if (!d.enter) return { c: "w", i: "⏳", t: `<b>Wacht op de agents</b> om ${d.act} te bevestigen`, sub: `Agents ${d.comp > 0 ? "+" : ""}${d.comp}, nodig ${d.reg > 0 ? "0 of hoger" : "0 of lager"}` };
+      return { c: sideCls(d.act), i: "→", t: `<b>Klaar om ${d.act} te openen</b>` };
+    }
+    return d.act === "WAIT" ? { c: "w", i: "⏸", t: "<b>Geen positie</b> — wacht op een signaal" } : { c: sideCls(d.act), i: "→", t: `Signaal <b>${d.act}</b>` };
+  }
   function render(full) {
     if (!$b("bot") || !B.st) return;
     const s = B.st, p = B.price || (B.live && B.live.p) || (B.C.length ? B.C[B.C.length - 1].c : null), e = equity(p), st = stats();
-    const ret = (e / START_BAL - 1) * 100;
+    const ret = (e / START_BAL - 1) * 100, d = s.lastDec, pos = s.pos, u = pos && p ? upnl(pos, p) : 0;
     $b("bot-status").textContent = B.err ? "offline" : s.paused ? "pauze" : B.busy ? "analyseert…" : "actief";
     $b("bot-status").className = "badge" + (!B.err && !s.paused ? " live" : "");
-    $b("bot-kpis").innerHTML = [
-      ["Equity", usdt(e), `vrije balans ${usdt(s.bal)}`, ""],
-      ["Rendement", sg(ret) + "%", `sinds ${new Date(s.start).toLocaleDateString("nl-BE")}`, ret >= 0 ? "up" : "down"],
-      ["Trades", String(st.n), st.n ? `winrate ${Math.round(st.wr)}% · gem. ${sg(st.avgR)}R` : "nog geen", ""],
-      ["Max drawdown", "−" + s.maxDD.toFixed(1).replace(".", ",") + "%", st.pf != null ? `profit factor ${st.pf === Infinity ? "∞" : st.pf.toFixed(2).replace(".", ",")}` : "", s.maxDD > 15 ? "down" : ""],
-    ].map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+    const nl = nowLine(s, d, u);
+    $b("bot-hero").innerHTML = `<div class="bhero"><div><div class="k">Balans</div><div class="bbig">${usdt(e)}</div>
+        <div class="s"><b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b> sinds ${new Date(s.start).toLocaleDateString("nl-BE", { day: "numeric", month: "short" })} · start 1.000 USDT</div></div></div>
+      ${pos ? "" : `<div class="bnow ${nl.c}"><span class="bnow-i">${nl.i}</span><div><div>${nl.t}</div>${nl.sub ? `<div class="s">${nl.sub}</div>` : ""}</div></div>`}`;
+    // mini-balk bovenaan de Live-tab
+    const mini = document.getElementById("bot-mini");
+    if (mini) mini.innerHTML = `<span>🤖 Paper bot</span><span class="bm-st ${nl.c}">${pos ? `${pos.side} ${pos.lev}×` : nl.c === "w" ? (d && d.mode === "hold" && d.reg && !d.enter ? "wacht" : "geen positie") : "—"}</span>
+      ${pos ? `<b class="${u >= 0 ? "up" : "down"}">${sg(u)} USDT</b>` : `<b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b>`}<span class="bm-go">›</span>`;
     // open positie (live)
-    const pos = s.pos;
     if (pos && p) {
-      const u = upnl(pos, p), roe = (u / pos.margin) * 100, L = pos.side === "LONG";
-      $b("bot-pos").innerHTML = `<div class="bpos ${L ? "long" : "short"}"><div class="bpos-h"><b>${pos.side} ${pos.lev}×</b> <span class="muted">sinds ${hm(pos.t)}</span>
-        <span class="${u >= 0 ? "up" : "down"} bpnl">${sg(u)} USDT (${sg(roe, 1)}%)</span></div>
-        <div class="bpos-g"><span>Entry <b>${fp(pos.entry)}</b></span><span>Nu <b>${fp(p)}</b></span><span>Grootte <b>${pos.qty.toFixed(4).replace(".", ",")} BTC</b></span>
-        <span>Marge <b>${usdt(pos.margin)}</b>${pos.mPct != null ? ` (${(pos.mPct * 100).toFixed(0)}% van balans)` : ""}</span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.mode === "hold" ? "(meeschuivend)" : pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
-        ${pos.tp1 != null ? `<span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span>` : ""}<span>Liquidatie <b>${fp(pos.liq)}</b></span>
-        <span>Funding via <b>${VENUES[pos.venue || "bybit"]}</b></span><span>Funding tot nu <b class="${pos.fund >= 0 ? "" : "down"}">${sg(pos.fund)} USDT</b></span></div></div>`;
+      const roe = (u / pos.margin) * 100, L = pos.side === "LONG", dStop = Math.abs(pos.sl / p - 1) * 100;
+      const kv = (k, v, sub) => `<div><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+      $b("bot-pos").innerHTML = `<div class="bpos ${L ? "long" : "short"}"><div class="bpos-h"><div><div class="k">Open positie</div><b class="bpos-side ${L ? "up" : "down"}">${L ? "▲" : "▼"} ${pos.side} ${pos.lev}×</b></div>
+        <div class="bpnl ${u >= 0 ? "up" : "down"}"><div>${sg(u)} USDT</div><div class="s">${sg(roe, 1)}% op de marge</div></div></div>
+        <div class="bpos-g">${kv("Instap", fp(pos.entry), hm(pos.t))}${kv("Nu", fp(p), `${sg((p / pos.entry - 1) * 100 * (L ? 1 : -1), 2)}% in jouw richting`)}
+        ${kv("Stop", `<span class="down">${fp(pos.sl)}</span>`, `${dStop.toFixed(1).replace(".", ",")}% weg · ${pos.mode === "hold" ? "schuift mee" : pos.trail ? "trailing" : pos.tp1Hit ? "break-even" : "ATR"}`)}
+        ${kv("Liquidatie", fp(pos.liq), `${(Math.abs(pos.liq / p - 1) * 100).toFixed(0)}% weg`)}
+        ${kv("Marge", usdt(pos.margin), pos.mPct != null ? `${(pos.mPct * 100).toFixed(0)}% van de balans` : `${pos.qty.toFixed(4).replace(".", ",")} BTC`)}
+        ${kv("Funding", `<span class="${pos.fund >= 0 ? "" : "down"}">${sg(pos.fund)} USDT</span>`, `via ${VENUES[pos.venue || "bybit"]}`)}
+        ${pos.tp1 != null ? kv("TP1 / TP2", `${fp(pos.tp1)} ${pos.tp1Hit ? "✓" : ""}`, `${fp(pos.tp2)} ${pos.tp2Hit ? "✓" : ""}`) : ""}</div>
+        <div class="s bpos-f">Sinds ${hm(pos.t)} · sluit bij de stop of zodra de schakelaar van stand wisselt</div></div>`;
     } else if (s.order && p) {
       const o = s.order;
       $b("bot-pos").innerHTML = `<div class="bpos ${o.side === "LONG" ? "long" : "short"}"><div class="bpos-h"><b>⏳ Limietorder ${o.side} ${o.lev}×</b>
-        <span class="muted">vervalt ${hm(o.exp)}</span></div><div class="bpos-g"><span>Limiet <b>${fp(o.lim)}</b></span><span>Nu <b>${fp(p)}</b> (${sg((o.lim / p - 1) * 100)}%)</span></div></div>`;
-    } else $b("bot-pos").innerHTML = `<div class="muted bnone">Geen open positie.</div>`;
+        <span class="muted">vervalt ${hm(o.exp)}</span></div><div class="bpos-g"><div>Limiet <b>${fp(o.lim)}</b></div><div>Nu <b>${fp(p)}</b> (${sg((o.lim / p - 1) * 100)}%)</div></div></div>`;
+    } else $b("bot-pos").innerHTML = "";
     if (!full) return;
-    const d = s.lastDec;
-    if (d) {
+    $b("bot-kpis").innerHTML = [
+      ["Trades", String(st.n)],
+      ["Winrate", st.n ? Math.round(st.wr) + "%" : "–"],
+      ["Max daling", "−" + s.maxDD.toFixed(1).replace(".", ",") + "%", s.maxDD > 15 ? "down" : ""],
+      ["Winst/verlies", st.pf == null ? "–" : st.pf === Infinity ? "∞" : st.pf.toFixed(2).replace(".", ","), st.pf != null && st.pf < 1 ? "down" : ""],
+    ].map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
+    if (d && d.mode === "hold") {
+      const agOk = d.reg && d.enter, need = d.reg > 0 ? "0 of hoger" : d.reg < 0 ? "0 of lager" : "–";
+      const res = pos ? { c: sideCls(pos.side), t: `Positie ${pos.side} loopt`, s: "De agents tellen alleen voor de instap" }
+        : !d.reg ? { c: "w", t: "Geen trade", s: "Schakelaar op WAIT" }
+        : agOk ? { c: sideCls(d.act), t: `${d.act} openen`, s: "Richting én agents akkoord" }
+        : { c: "w", t: "Wachten", s: "De agents bevestigen de richting nog niet; elk uur opnieuw bekeken" };
+      $b("bot-main").innerHTML = `<div class="bstep"><span class="bnum">1</span><div class="bstep-b">
+          <div class="bstep-h"><b>Richting</b><span class="muted">12u-schakelaar</span></div>
+          <div class="bswitch">${["LONG", "WAIT", "SHORT"].map((x) => `<span class="${x === d.act ? "on " + sideCls(x) : ""}">${x}</span>`).join("")}</div>
+          <div class="s">EMA20 ligt <b class="${d.reg > 0 ? "up" : d.reg < 0 ? "down" : ""}">${d.sp != null ? sg(d.sp * 100, 1) + "%" : "–"}</b> ${d.sp != null && d.sp < 0 ? "onder" : "boven"} de EMA50 · LONG vanaf +1%, SHORT vanaf −1%</div></div></div>
+        <div class="bstep"><span class="bnum">2</span><div class="bstep-b">
+          <div class="bstep-h"><b>Agents akkoord?</b><span class="bchk ${!d.reg || pos ? "w" : agOk ? "ok" : "no"}">${!d.reg || pos ? "n.v.t." : agOk ? "✓ ja" : "✗ nee"}</span></div>
+          <div class="bgauge">${bar(d.comp)}<em style="left:${50 + d.comp / 2}%">${d.comp > 0 ? "+" : ""}${d.comp}</em></div>
+          <div class="s">Totaalscore van de 5 agents · nodig voor ${d.reg ? "een nieuwe " + d.act : "een trade"}: ${need}${pos ? " · telt pas weer bij de volgende instap" : ""}</div></div></div>
+        <div class="bres ${res.c}"><span>=</span><div><b>${res.t}</b><div class="s">${res.s}</div></div></div>
+        <div class="bot-next">Volgende controle ${tm(B.next || Date.now())} · de schakelaar kan alleen om ${swHours()} wisselen</div>`;
+      $b("bot-agsum").innerHTML = `<span>5 agents</span>${Object.keys(W).map((k) => { const v = d.ag[k].s; return `<i class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${NAMES[k].split("-")[0].split("/")[0]} ${v > 0 ? "+" : ""}${v}</i>`; }).join("")}`;
+    } else if (d) {
       const col = d.act === "LONG" ? "var(--pos)" : d.act === "SHORT" ? "var(--neg)" : "var(--muted)";
-      if (d.mode === "hold") {
-        const swCol = d.reg > 0 ? "up" : d.reg < 0 ? "down" : "";
-        $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Schakelaar (12u-kaart) · controle ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
-          <div class="s">${d.why}</div></div><div class="bscore"><div class="k">${SWITCH.agT == null ? "Agents (info)" : "Agents"}</div><div class="v" style="color:${d.reg && d.comp * d.reg >= (SWITCH.agT ?? 1e9) ? col : "var(--muted)"}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
-          <div class="bswitch">${["LONG", "WAIT", "SHORT"].map((x) => `<span class="${x === d.act ? "on " + (x === "LONG" ? "l" : x === "SHORT" ? "s" : "w") : ""}">${x}</span>`).join("")}</div>
-          <div class="breg">12u-kaars ${d.swT ? hm(d.swT) + "–" + new Date(d.swT + 12 * 36e5).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" }) : "–"}: EMA20 <b class="${swCol}">${d.sp != null ? sg(d.sp * 100, 2) + "%" : "–"}</b> t.o.v. EMA50
-            <span class="muted">· LONG boven +1% en slot boven EMA50 · SHORT onder −1% en slot onder EMA50 · anders WAIT</span></div>
-          <div class="bot-next">Volgende controle om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · de stand kan alleen wisselen na het sluiten van een 12u-kaars (om 00:00 en 12:00 UTC)${SWITCH.agT != null ? ` · instap pas als de agents-score ${SWITCH.agT ? "minstens " + SWITCH.agT + " " : ""}mee de kant van de schakelaar op wijst (long: ≥ ${SWITCH.agT}, short: ≤ ${-SWITCH.agT || 0})` : ""}</div>`;
-      } else
       $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Hoofdagent · analyse ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
         <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Totaalscore</div><div class="v" style="color:${col}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
-        <div class="breg">Dagtrend: ${d.reg > 0 ? `<b class="up">▲ bull</b> → alleen longs` : d.reg < 0 ? `<b class="down">▼ bear</b> → alleen shorts` : `<b>neutraal</b> → geen nieuwe trades`}
-          <span class="muted">· EMA20 ${d.sp != null ? sg(d.sp * 100, 1) + "%" : "–"} t.o.v. EMA50 · ADX ${d.adx != null ? d.adx.toFixed(0) : "–"}</span></div>
-        <div class="bgauge">${bar(d.comp)}<span style="left:35%"></span><span style="left:65%"></span></div>
-        <div class="bot-next">Volgende analyse om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · drempel ±30 · hefboom 3× (30+) · 5× (45+) · 7× (60+)</div>`;
-      $b("bot-agents").innerHTML = (d.mode === "hold" ? `<div class="k muted" style="font-size:11px">${SWITCH.agT == null ? "Agents — alleen ter informatie, ze beslissen niet mee" : "Agents — bepalen mee óf en wanneer er ingestapt wordt, binnen de richting van de schakelaar"}</div>` : "") + Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">(${Math.round(W[k] * 100)}%)</span></span>
-        <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
+        <div class="bgauge">${bar(d.comp)}</div>
+        <div class="bot-next">Volgende analyse om ${tm(B.next || Date.now())}</div>`;
+      $b("bot-agsum").innerHTML = `<span>5 agents · totaal ${d.comp > 0 ? "+" : ""}${d.comp}</span>`;
     } else $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`;
-    $b("bot-trades").innerHTML = s.trades.length ? `<div class="k" style="margin-bottom:4px">Laatste trades</div>` + s.trades.slice(0, 12).map((t) =>
+    if (d) $b("bot-agents").innerHTML = Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">weegt ${Math.round(W[k] * 100)}%</span></span>
+        <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
+    $b("bot-trades").innerHTML = s.trades.length ? s.trades.slice(0, 12).map((t) =>
       `<div class="btr"><span class="${t.side === "LONG" ? "up" : "down"}">${t.side === "LONG" ? "▲" : "▼"} ${t.side} ${t.lev}×</span><span class="muted">${hm(t.t0)}</span>
-       <span>${fp(t.entry)} → ${fp(t.exit)}</span><b class="${t.pnl >= 0 ? "up" : "down"}">${sg(t.pnl)} (${sg(t.R, 1)}R)</b><span class="muted btr-how">${t.how}</span></div>`).join("") : "";
-    $b("bot-log").innerHTML = s.log.slice(0, 8).map((l) => `<div><span class="muted">${hm(l.t)}</span> ${l.msg}</div>`).join("");
+       <span>${fp(t.entry)} → ${fp(t.exit)}</span><b class="${t.pnl >= 0 ? "up" : "down"}">${sg(t.pnl)} USDT</b><span class="muted btr-how">${t.how}</span></div>`).join("")
+      : `<div class="muted bnone">Nog geen afgesloten trades.</div>`;
+    $b("bot-log").innerHTML = s.log.slice(0, 12).map((l) => `<div><span class="muted">${hm(l.t)}</span> ${l.msg}</div>`).join("");
     $b("bot-pause").textContent = s.paused ? "▶ Hervatten" : "⏸ Pauze";
     drawEq();
   }
