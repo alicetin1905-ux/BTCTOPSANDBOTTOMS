@@ -1167,7 +1167,16 @@ function wire() {
   catch (e) { $("#updated").textContent = "kon data niet laden"; $("#tab-nu").insertAdjacentHTML("afterbegin", `<div class="card">Kon de data niet laden (${esc(e.message)}). Draai eerst <code>python3 update.py</code>.</div>`); return; }
   if (window.Chart && window.ChartZoom) Chart.register(window.ChartZoom);
   renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
-  showTab("nu"); // app opent altijd op de Live-tab
+  // Nieuw geopend → Live-tab. Even naar een andere app en terug (iOS herlaadt de app soms) → blijf op dezelfde tab.
+  let t = "nu";
+  try {
+    const last = localStorage.getItem("btc-tab"), at = +localStorage.getItem("btc-tab-at") || 0;
+    if (last && Date.now() - at < 30 * 60000 && document.getElementById("tab-" + last)) t = last;
+  } catch (e) {}
+  showTab(t);
+  const away = () => { try { localStorage.setItem("btc-tab-at", String(Date.now())); } catch (e) {} };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") away(); });
+  addEventListener("pagehide", away);
   startLive();
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
