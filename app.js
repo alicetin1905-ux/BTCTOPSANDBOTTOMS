@@ -244,6 +244,7 @@ function startLive() {
   startWS();
   syncFng();
   livePrice();
+  if (window.BOT) BOT.start();
   setInterval(() => { if (document.visibilityState === "visible") livePrice(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") livePrice(); });
 }
@@ -292,6 +293,7 @@ function startWS() {
       const p = m.data && +m.data.lastPrice;
       if (!p) return;
       S.wsPrice = p; S.wsAt = Date.now(); pending = p;
+      if (window.BOT) BOT.onPrice(p);
       $("#pulse").classList.add("on");
       if (document.visibilityState !== "visible") return;
       const wait = 700 - (Date.now() - lastShow);
@@ -1155,7 +1157,7 @@ function wire() {
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); buildRsiChart(); } if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); buildRsiChart(); } if (S.charts.overlay) buildOverlay(); if (window.BOT) BOT.redraw();
   });
 }
 

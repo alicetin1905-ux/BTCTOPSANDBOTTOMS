@@ -89,3 +89,12 @@ Historische patronen zijn geen garantie. Dit is geen financieel advies.
   zonewissel van een indicator of een onverklaarde grote beweging. `daily_check.py` (workflow
   "Dagelijkse BTC-check", 07:00 en 19:00 Belgische wintertijd) meldt tussendoor een nieuwe cycluslow,
   nieuwe ATH of een beweging van ≥ 7% in 24 uur. Zonder geheim worden er geen meldingen verstuurd.
+
+## Paper Trade Bot (Live-tab)
+
+Onderaan de Live-tab draait een gesimuleerde trading bot (`bot.js`) op 15-minutenkaarsen van Bybit BTCUSDT.P. Er worden **geen echte orders** geplaatst.
+
+- **5 subagenten** geven elk een score van −100 tot +100: Trend (EMA 20/50/200, Supertrend, ADX), Momentum (RSI, MACD, Stoch RSI, ROC), Volume (OBV, volumepieken, 24u-VWAP, delta), Liquidaties (geschatte clusters uit OI-opbouw + echte liquidaties via websocket) en Funding/OI.
+- **Hoofdagent**: gewogen totaalscore; LONG/SHORT vanaf ±30 met minstens 3 van 5 agents akkoord, anders WAIT. Hefboom 5× tot 10× naargelang de sterkte.
+- **Risico**: start 1.000 USDT, 5% risico per trade, stop 1,5× ATR, TP1 1R (50% + stop naar break-even), TP2 2R (25%), rest trailing 2× ATR. Fees (0,055%) en funding worden meegerekend.
+- De status staat in `localStorage` van het toestel. De bot draait als de app open is en speelt bij het openen de gemiste kaarsen na (tot ~4 weken terug).

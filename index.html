@@ -50,6 +50,20 @@
       <div class="wk-info" id="wk-info">Elke kaars = 1 week met echte open/hoog/laag/slot (Bybit .P vanaf 2020, Bitstamp daarvoor). Tik op de grafiek voor details.</div>
       <div class="wk-stats" id="wk-stats"></div>
     </div>
+
+    <div class="card" id="bot">
+      <div class="bot-h"><h2>🤖 Paper Trade Bot</h2><span class="badge" id="bot-status">…</span></div>
+      <div class="muted bot-sub">BTCUSDT.P · 15m-kaarsen · 1 hoofdagent + 5 subagenten · papiergeld, geen echte orders</div>
+      <div class="wk-stats" id="bot-kpis"></div>
+      <div class="chart-box beq"><canvas id="bot-eq"></canvas></div>
+      <div id="bot-pos"></div>
+      <div id="bot-main"></div>
+      <div id="bot-agents"></div>
+      <div id="bot-trades"></div>
+      <details class="bot-logw"><summary>Logboek</summary><div id="bot-log"></div></details>
+      <div class="bot-btns"><button id="bot-pause">⏸ Pauze</button><button id="bot-reset">↺ Reset naar 1.000 USDT</button></div>
+      <p class="note">Hoe hij beslist: elke subagent geeft een score van −100 tot +100. De hoofdagent weegt ze (trend 30%, momentum 20%, funding/OI 20%, volume 15%, liquidaties 15%). LONG of SHORT bij een totaalscore van minstens ±30 én minstens 3 van de 5 agents in dezelfde richting. Hoe sterker de score, hoe hoger de hefboom (5× tot 10×). Risico 5% van de balans per trade, stop op 1,5× ATR, TP1 op 1R (50% sluiten, stop naar break-even), TP2 op 2R (25%), de rest met een trailing stop van 2× ATR. Inclusief 0,055% fee per order en funding. Liquidatieclusters zijn een schatting uit de opbouw van open interest, aangevuld met de echte liquidaties van Bybit. De bot draait als de app open is; bij het openen speelt hij de gemiste kaarsen na (tot ~4 weken). Dit is een simulatie, geen financieel advies.</p>
+    </div>
   </section>
 
   <!-- ======================= CYCLUS ======================= -->
@@ -192,6 +206,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<script src="bot.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

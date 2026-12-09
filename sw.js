@@ -1,6 +1,6 @@
 // Offline-cache: alles eerst van het netwerk (nieuwste versie), bij geen verbinding uit de cache.
-const CACHE = "btc-cyclus-v3";
-const CORE = ["./", "index.html", "style.css", "app.js", "manifest.json", "icon.svg",
+const CACHE = "btc-cyclus-v4";
+const CORE = ["./", "index.html", "style.css", "app.js", "bot.js", "manifest.json", "icon.svg",
   "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js",
   "https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js",
   "https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js",

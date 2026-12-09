@@ -1,0 +1,440 @@
+/* Paper Trade Bot — volledig gesimuleerd in de browser. Er worden GEEN echte orders geplaatst.
+ *
+ * 1 hoofdagent + 5 subagenten op 15-minutenkaarsen van Bybit BTCUSDT.P:
+ *   1. Trend      EMA 20/50/200, EMA-helling, Supertrend, ADX
+ *   2. Momentum   RSI, MACD-histogram, Stoch RSI, ROC
+ *   3. Volume     OBV, volumepieken, 24u-VWAP, koop/verkoop-delta
+ *   4. Liquidaties geschatte liquidatieclusters (uit OI-opbouw) + live liquidaties (websocket)
+ *   5. Funding/OI  funding rate (contrair) en OI-verandering t.o.v. prijs
+ * Elke subagent geeft een score van −100 (bearish) tot +100 (bullish). De hoofdagent weegt ze,
+ * beslist LONG / SHORT / WAIT en kiest 5×–10× hefboom op basis van de sterkte van de score.
+ * Risico: 5% van de balans per trade, stop op 1,5× ATR. TP1 = 1R (50% sluiten, stop naar break-even),
+ * TP2 = 2R (25% sluiten), rest met trailing stop (2× ATR). Kosten: 0,055% taker fee + funding.
+ * De status staat in localStorage; bij het openen speelt de bot de gemiste kaarsen na.
+ */
+"use strict";
+(function () {
+  const TF = 15, TFMS = TF * 60000, KEY = "btc-paperbot-v1";
+  const START_BAL = 1000, RISK = 0.05, FEE = 0.00055, MM = 0.005, WARMUP = 300;
+  const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
+  const NAMES = { trend: "Trend-agent", mom: "Momentum-agent", vol: "Volume-agent", liq: "Liquidatie-agent", fund: "Funding/OI-agent" };
+  const API = "https://api.bybit.com/v5/market/";
+  const clip = (v, a = 100) => Math.max(-a, Math.min(a, v));
+  const B = { st: null, C: [], oi: new Map(), fund: [], liqLive: [], live: null, busy: false, err: null, timer: null };
+  const $b = (id) => document.getElementById(id);
+  const nfU = new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usdt = (v) => nfU.format(v) + " USDT";
+  const fp = (p) => (typeof usd === "function" ? usd(Math.round(p * 10) / 10) : "$" + p.toFixed(1));
+  const usdM = (v) => "$" + (v >= 1e9 ? (v / 1e9).toFixed(2).replace(".", ",") + " mld" : v >= 1e6 ? (v / 1e6).toFixed(1).replace(".", ",") + " mln" : v >= 1e3 ? Math.round(v / 1e3) + "k" : Math.round(v));
+  const sg = (v, d = 2) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d).replace(".", ",");
+  const hm = (t) => new Date(t).toLocaleString("nl-BE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  /* ------------------------------------------------------------ status */
+  const fresh = () => ({ v: 1, bal: START_BAL, pos: null, trades: [], eq: [], lastTs: 0, paused: false, start: Date.now(), peak: START_BAL, maxDD: 0, lastDec: null, log: [], cool: null });
+  function load() { try { B.st = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { B.st = fresh(); } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(B.st)); } catch (e) {} }
+  function logE(t, msg) { B.st.log.unshift({ t, msg }); B.st.log = B.st.log.slice(0, 60); }
+
+  /* ------------------------------------------------------------ data (Bybit) */
+  const getJ = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
+  async function fetchKlines(minStart) {
+    const out = new Map(); let end = Date.now();
+    for (let p = 0; p < 3; p++) { // max 3000 kaarsen (~31 dagen)
+      const L = (await getJ(`${API}kline?category=linear&symbol=BTCUSDT&interval=${TF}&limit=1000&end=${end}`)).result.list;
+      if (!L || !L.length) break;
+      for (const r of L) out.set(+r[0], { t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] });
+      const oldest = +L[L.length - 1][0];
+      if (oldest <= minStart || L.length < 1000) break;
+      end = oldest - 1;
+    }
+    const now = Date.now();
+    return [...out.values()].filter((k) => k.t + TFMS <= now).sort((a, b) => a.t - b.t); // enkel gesloten kaarsen
+  }
+  async function fetchOI(fromTs) {
+    let cursor = "";
+    for (let n = 0; n < 16; n++) {
+      const j = await getJ(`${API}open-interest?category=linear&symbol=BTCUSDT&intervalTime=15min&limit=200${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
+      const L = (j.result && j.result.list) || [];
+      for (const x of L) B.oi.set(+x.timestamp, +x.openInterest);
+      cursor = j.result && j.result.nextPageCursor;
+      if (!L.length || !cursor || +L[L.length - 1].timestamp <= fromTs) break;
+    }
+  }
+  async function fetchFunding() {
+    const j = await getJ(`${API}funding/history?category=linear&symbol=BTCUSDT&limit=200`);
+    B.fund = j.result.list.map((x) => [+x.fundingRateTimestamp, +x.fundingRate]).sort((a, b) => a[0] - b[0]);
+  }
+  async function fetchTicker() {
+    const t = (await getJ(`${API}tickers?category=linear&symbol=BTCUSDT`)).result.list[0];
+    B.live = { f: +t.fundingRate, p: +t.lastPrice };
+  }
+  const oiAt = (t) => (B.oi.has(t) ? B.oi.get(t) : B.oi.has(t + TFMS) ? B.oi.get(t + TFMS) : null);
+  function fundAt(t) { let f = null; for (const [ts, v] of B.fund) { if (ts <= t) f = v; else break; } return f; }
+
+  /* ------------------------------------------------------------ indicatoren */
+  function ema(a, n) { const k = 2 / (n + 1), o = new Array(a.length); let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[0]; o[i] = e; } return o; }
+  function sma(a, n) { const o = new Array(a.length); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; o[i] = s / Math.min(i + 1, n); } return o; }
+  function wilder(a, n) { const o = new Array(a.length); let m = a[0]; for (let i = 0; i < a.length; i++) { m = i < n ? (m * i + a[i]) / (i + 1) : (m * (n - 1) + a[i]) / n; o[i] = m; } return o; }
+  function rsi(c, n = 14) {
+    const up = c.map((x, i) => (i ? Math.max(x - c[i - 1], 0) : 0)), dn = c.map((x, i) => (i ? Math.max(c[i - 1] - x, 0) : 0));
+    const U = wilder(up, n), D = wilder(dn, n);
+    return U.map((u, i) => (D[i] === 0 ? (u === 0 ? 50 : 100) : 100 - 100 / (1 + u / D[i])));
+  }
+  function indicators(C) {
+    const c = C.map((k) => k.c), v = C.map((k) => k.v), h = C.map((k) => k.h), l = C.map((k) => k.l);
+    const tr = C.map((k, i) => (i ? Math.max(k.h - k.l, Math.abs(k.h - c[i - 1]), Math.abs(k.l - c[i - 1])) : k.h - k.l));
+    const I = { c, v, e20: ema(c, 20), e50: ema(c, 50), e200: ema(c, 200), rsi: rsi(c), atr: wilder(tr, 14) };
+    // ADX
+    const pdm = C.map((k, i) => { if (!i) return 0; const u = h[i] - h[i - 1], d = l[i - 1] - l[i]; return u > d && u > 0 ? u : 0; });
+    const ndm = C.map((k, i) => { if (!i) return 0; const u = h[i] - h[i - 1], d = l[i - 1] - l[i]; return d > u && d > 0 ? d : 0; });
+    const atr14 = wilder(tr, 14), P = wilder(pdm, 14), N = wilder(ndm, 14);
+    const dx = C.map((k, i) => { const pd = atr14[i] ? (100 * P[i]) / atr14[i] : 0, nd = atr14[i] ? (100 * N[i]) / atr14[i] : 0; return pd + nd ? (100 * Math.abs(pd - nd)) / (pd + nd) : 0; });
+    I.adx = wilder(dx, 14);
+    // Supertrend (10, 3)
+    const a10 = wilder(tr, 10), st = new Array(C.length); let fu = 0, fl = 0, dir = 1;
+    for (let i = 0; i < C.length; i++) {
+      const m = (h[i] + l[i]) / 2, bu = m + 3 * a10[i], bl = m - 3 * a10[i];
+      fu = i && (bu < fu || c[i - 1] > fu) ? bu : i ? fu : bu;
+      fl = i && (bl > fl || c[i - 1] < fl) ? bl : i ? fl : bl;
+      if (dir === 1 && c[i] < fl) dir = -1; else if (dir === -1 && c[i] > fu) dir = 1;
+      st[i] = dir;
+    }
+    I.st = st;
+    // MACD (12, 26, 9)
+    const m12 = ema(c, 12), m26 = ema(c, 26), macd = c.map((x, i) => m12[i] - m26[i]), sig = ema(macd, 9);
+    I.hist = macd.map((x, i) => x - sig[i]);
+    // Stoch RSI (14, 3, 3)
+    const k = I.rsi.map((x, i) => { let mn = Infinity, mx = -Infinity; for (let j = Math.max(0, i - 13); j <= i; j++) { mn = Math.min(mn, I.rsi[j]); mx = Math.max(mx, I.rsi[j]); } return mx > mn ? ((x - mn) / (mx - mn)) * 100 : 50; });
+    I.sk = sma(k, 3); I.sd = sma(I.sk, 3);
+    // OBV, volume-gemiddelde, VWAP over 24 u (96 kaarsen)
+    let o = 0; I.obv = c.map((x, i) => (o += i ? Math.sign(x - c[i - 1]) * v[i] : 0)); I.obvE = ema(I.obv, 20);
+    I.vS = sma(v, 20);
+    let sp = 0, sv = 0; I.vwap = C.map((kk, i) => { const tp = (kk.h + kk.l + kk.c) / 3; sp += tp * kk.v; sv += kk.v; if (i >= 96) { const q = C[i - 96]; sp -= ((q.h + q.l + q.c) / 3) * q.v; sv -= q.v; } return sv ? sp / sv : kk.c; });
+    return I;
+  }
+
+  /* ------------------------------------------------------------ subagenten */
+  function agTrend(I, i) {
+    const c = I.c[i], r = []; let s = 0;
+    s += c > I.e200[i] ? 25 : -25; r.push(c > I.e200[i] ? "boven EMA200" : "onder EMA200");
+    s += I.e20[i] > I.e50[i] ? 20 : -20; r.push(I.e20[i] > I.e50[i] ? "EMA20 > EMA50" : "EMA20 < EMA50");
+    s += I.e50[i] > I.e200[i] ? 15 : -15;
+    s += clip((I.e50[i] / I.e50[i - 8] - 1) * 100 * 30, 15);
+    s += I.st[i] > 0 ? 25 : -25; r.push("Supertrend " + (I.st[i] > 0 ? "↑" : "↓"));
+    const adx = I.adx[i], f = adx < 15 ? 0.6 : adx > 25 ? 1 : 0.6 + (adx - 15) * 0.04;
+    r.push(`ADX ${adx.toFixed(0)}${adx < 18 ? " (zwakke trend)" : adx > 25 ? " (sterke trend)" : ""}`);
+    return { s: Math.round(clip(s * f)), r };
+  }
+  function agMom(I, i) {
+    const R = I.rsi[i], r = [`RSI ${R.toFixed(0)}${R > 75 ? " overgekocht" : R < 25 ? " oververkocht" : ""}`];
+    let s = R > 75 ? 40 - (R - 75) * 3 : R < 25 ? -40 + (25 - R) * 3 : clip((R - 50) * 1.6, 40);
+    const h = I.hist[i], dh = h - I.hist[i - 3];
+    s += h > 0 ? 20 : -20; s += dh > 0 ? 15 : -15; r.push(`MACD-hist ${h > 0 ? "positief" : "negatief"}, ${dh > 0 ? "stijgend" : "dalend"}`);
+    const k = I.sk[i], d = I.sd[i];
+    s += k > d ? 10 : -10;
+    if (k < 20 && k > d) { s += 15; r.push("Stoch RSI draait op uit oversold"); }
+    else if (k > 80 && k < d) { s -= 15; r.push("Stoch RSI draait neer uit overbought"); }
+    else r.push(`Stoch RSI ${k.toFixed(0)}`);
+    s += clip((I.c[i] / I.c[i - 10] - 1) * 100 * 10, 15);
+    return { s: Math.round(clip(s)), r };
+  }
+  function agVol(I, C, i) {
+    let s = 0; const r = [];
+    const ob = I.obv[i] > I.obvE[i]; s += ob ? 25 : -25; r.push(`OBV ${ob ? "boven" : "onder"} gemiddelde`);
+    const rv = I.v[i] / I.vS[i];
+    if (rv > 1.8) { const d = Math.sign(C[i].c - C[i].o); s += d * 25; r.push(`volumepiek ${rv.toFixed(1).replace(".", ",")}× (${d > 0 ? "kopers" : "verkopers"})`); }
+    const dv = (I.c[i] / I.vwap[i] - 1) * 100; s += clip(dv * 25, 25); r.push(`${dv >= 0 ? "boven" : "onder"} 24u-VWAP (${sg(dv)}%)`);
+    let num = 0, den = 0; for (let k = i - 11; k <= i; k++) { num += I.v[k] * Math.sign(C[k].c - C[k].o); den += I.v[k]; }
+    const delta = den ? num / den : 0; s += delta * 25; r.push(`delta 3u ${sg(delta * 100, 0)}%`);
+    return { s: Math.round(clip(s)), r };
+  }
+  const TIERS = [[10, 0.3], [25, 0.3], [50, 0.25], [100, 0.15]];
+  function liqClusters(C, i) {
+    const from = Math.max(1, i - 288), cl = [], sufMin = [], sufMax = [];
+    let mn = Infinity, mx = -Infinity;
+    for (let k = i; k >= from; k--) { sufMin[k] = mn; sufMax[k] = mx; mn = Math.min(mn, C[k].l); mx = Math.max(mx, C[k].h); }
+    for (let k = from; k <= i; k++) {
+      const a = oiAt(C[k].t), b = oiAt(C[k - 1].t);
+      if (a == null || b == null || a <= b) continue;
+      const d = a - b, e = C[k].c, lf = C[k].c >= C[k].o ? 0.6 : 0.4;
+      for (const [L, w] of TIERS) {
+        const lp = e * (1 - 1 / L + MM), spx = e * (1 + 1 / L - MM);
+        if (lp < sufMin[k]) cl.push({ side: "long", p: lp, q: d * lf * w });     // nog niet geliquideerd
+        if (spx > sufMax[k]) cl.push({ side: "short", p: spx, q: d * (1 - lf) * w });
+      }
+    }
+    return cl;
+  }
+  function agLiq(C, i, live) {
+    const cl = liqClusters(C, i), p = C[i].c, bins = new Map(); let up = 0, dn = 0;
+    for (const x of cl) {
+      const dist = (x.p / p - 1) * 100; if (Math.abs(dist) > 8) continue;
+      const usdv = x.q * x.p, wgt = usdv / (1 + Math.abs(dist));
+      if (x.side === "short") up += wgt; else dn += wgt;
+      const key = Math.round(x.p / (p * 0.0025)), bn = bins.get(key) || { p: key * p * 0.0025, usd: 0, side: x.side };
+      bn.usd += usdv; bins.set(key, bn);
+    }
+    let s = up + dn > 0 ? ((up - dn) / (up + dn)) * 60 : 0; // prijs wordt naar de grootste liquiditeit getrokken
+    const r = [], top = [...bins.values()].sort((a, b) => b.usd - a.usd);
+    const ta = top.find((b) => b.side === "short"), tb = top.find((b) => b.side === "long");
+    if (ta) r.push(`short-liq cluster ~${usdM(ta.usd)} op ${fp(ta.p)} (${sg((ta.p / p - 1) * 100, 1)}%)`);
+    if (tb) r.push(`long-liq cluster ~${usdM(tb.usd)} op ${fp(tb.p)} (${sg((tb.p / p - 1) * 100, 1)}%)`);
+    if (live) {
+      const since = Date.now() - 3600e3; let L = 0, Sx = 0;
+      for (const x of B.liqLive) if (x.t >= since) { if (x.side === "long") L += x.usd; else Sx += x.usd; }
+      if (B.liqWS) r.push(`echte liquidaties 1u: longs ${usdM(L)} · shorts ${usdM(Sx)}`);
+      if (L > 2 * Sx && L > 3e6) { s += 20; r.push("long-flush → kans op opvering"); }
+      if (Sx > 2 * L && Sx > 3e6) { s -= 20; r.push("short-squeeze → kans op terugval"); }
+    }
+    return { s: Math.round(clip(s)), r };
+  }
+  function agFund(C, i, live) {
+    const r = []; let s = 0;
+    const f = live && B.live ? B.live.f : fundAt(C[i].t);
+    if (f != null) { s += -clip(((f - 0.0001) / 0.0003) * 40, 40); r.push(`funding ${sg(f * 100, 4)}%${f > 0.0003 ? " (veel longs)" : f < 0 ? " (shorts betalen)" : ""}`); }
+    const a = oiAt(C[i].t), b = oiAt(C[i - 16].t);
+    if (a != null && b != null) {
+      const dOI = (a / b - 1) * 100, dP = (C[i].c / C[i - 16].c - 1) * 100, m = Math.min(1, Math.abs(dOI));
+      const [k, txt] = dP >= 0 ? (dOI >= 0 ? [30, "prijs ↑ + OI ↑ = nieuwe longs"] : [10, "prijs ↑ + OI ↓ = shorts sluiten"])
+        : dOI >= 0 ? [-30, "prijs ↓ + OI ↑ = nieuwe shorts"] : [-10, "prijs ↓ + OI ↓ = longs sluiten"];
+      s += k * (0.4 + 0.6 * m); r.push(`${txt} (OI 4u ${sg(dOI)}%)`);
+    }
+    return { s: Math.round(clip(s * 1.6)), r };
+  }
+
+  /* ------------------------------------------------------------ hoofdagent */
+  function decide(I, C, i, live) {
+    const ag = { trend: agTrend(I, i), mom: agMom(I, i), vol: agVol(I, C, i), liq: agLiq(C, i, live), fund: agFund(C, i, live) };
+    let comp = 0; for (const k in W) comp += W[k] * ag[k].s;
+    comp = Math.round(comp);
+    const sign = Math.sign(comp), agree = Object.values(ag).filter((a) => Math.sign(a.s) === sign && Math.abs(a.s) >= 10).length;
+    let act = "WAIT";
+    if (comp >= 30 && agree >= 3 && ag.trend.s > -20) act = "LONG";
+    else if (comp <= -30 && agree >= 3 && ag.trend.s < 20) act = "SHORT";
+    const a = Math.abs(comp), lev = a < 40 ? 5 : a < 48 ? 6 : a < 56 ? 7 : a < 64 ? 8 : a < 72 ? 9 : 10;
+    const why = act !== "WAIT" ? `${agree}/5 agents akkoord · ${lev}× hefboom`
+      : a < 30 ? `score ${comp} is te zwak (drempel ±30)` : agree < 3 ? `maar ${agree}/5 agents akkoord (min. 3)` : "de trend-agent blokkeert";
+    return { t: C[i].t + TFMS, p: C[i].c, atr: I.atr[i], ag, comp, agree, act, lev, why };
+  }
+
+  /* ------------------------------------------------------------ positiebeheer */
+  const upnl = (pos, p) => (pos.side === "LONG" ? p - pos.entry : pos.entry - p) * pos.qty;
+  const equity = (p) => B.st.bal + (B.st.pos && p ? upnl(B.st.pos, p) : 0);
+  function open(d) {
+    const s = B.st, e = d.p, dir = d.act === "LONG" ? 1 : -1;
+    let dist = Math.max(1.5 * d.atr, e * 0.004);
+    const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
+    let qty = (s.bal * RISK) / dist;
+    const maxN = s.bal * d.lev * 0.95; if (qty * e > maxN) qty = maxN / e;
+    const fee = qty * e * FEE;
+    s.bal -= fee;
+    s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
+      tp1: e + dir * dist, tp2: e + dir * 2 * dist, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
+      t: d.t, score: d.comp, pnl: -fee, fund: 0, liq: e * (1 - dir * (1 / d.lev - MM)) };
+    logE(d.t, `${d.act} geopend @ ${fp(e)} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
+  }
+  function closePart(frac, price, t, reason) {
+    const s = B.st, pos = s.pos, dir = pos.side === "LONG" ? 1 : -1;
+    const q = Math.min(frac >= 1 ? pos.qty : pos.q0 * frac, pos.qty);
+    const g = (price - pos.entry) * dir * q, fee = q * price * FEE;
+    s.bal += g - fee; pos.qty -= q; pos.pnl += g - fee;
+    if (pos.qty <= pos.q0 * 1e-6) finish(t, reason, price);
+  }
+  function finish(t, reason, price) {
+    const s = B.st, pos = s.pos, R = pos.pnl / (pos.R * pos.q0);
+    const how = [pos.tp1Hit && "TP1", pos.tp2Hit && "TP2", reason].filter(Boolean).join(" + ");
+    s.trades.unshift({ side: pos.side, entry: pos.entry, exit: price, lev: pos.lev, t0: pos.t, t1: t, pnl: pos.pnl, R, how, score: pos.score });
+    s.trades = s.trades.slice(0, 200);
+    if (pos.pnl < 0) s.cool = { side: pos.side, until: t + 2 * TFMS }; // even niet opnieuw dezelfde kant op na verlies
+    s.pos = null;
+    logE(t, `${pos.side} gesloten (${how}) · ${sg(pos.pnl)} USDT · ${sg(R)}R`);
+  }
+  // Stops en doelen controleren met een prijsbereik (kaars) of één prijs (live)
+  function stepPrice(hi, lo, t) {
+    const s = B.st, pos = s.pos; if (!pos) return false;
+    const L = pos.side === "LONG";
+    if (L ? lo <= pos.sl : hi >= pos.sl) { closePart(1, pos.sl, t, pos.trail ? "trailing stop" : pos.tp1Hit ? "break-even" : "stop loss"); return true; }
+    let changed = false;
+    if (!pos.tp1Hit && (L ? hi >= pos.tp1 : lo <= pos.tp1)) {
+      pos.tp1Hit = true; closePart(0.5, pos.tp1, t, "TP1"); if (!s.pos) return true;
+      pos.sl = pos.entry * (1 + (L ? 1 : -1) * 2 * FEE); logE(t, `TP1 geraakt @ ${fp(pos.tp1)} → 50% gesloten, stop naar break-even`); changed = true;
+    }
+    if (pos.tp1Hit && !pos.tp2Hit && (L ? hi >= pos.tp2 : lo <= pos.tp2)) {
+      pos.tp2Hit = true; closePart(0.25, pos.tp2, t, "TP2"); if (!s.pos) return true;
+      logE(t, `TP2 geraakt @ ${fp(pos.tp2)} → 25% gesloten, trailing stop voor de rest`); changed = true;
+    }
+    pos.best = L ? Math.max(pos.best, hi) : Math.min(pos.best, lo);
+    if (pos.tp1Hit) {
+      const tr = L ? pos.best - 2 * pos.atr : pos.best + 2 * pos.atr;
+      if (L ? tr > pos.sl : tr < pos.sl) { pos.sl = tr; pos.trail = true; changed = true; }
+    }
+    return changed;
+  }
+  function payFunding(k) {
+    const s = B.st, pos = s.pos;
+    if (!pos || k.t % (8 * 3600e3) !== 0) return;
+    const f = fundAt(k.t); if (f == null) return;
+    const amt = (pos.side === "LONG" ? -1 : 1) * pos.qty * k.o * f;
+    s.bal += amt; pos.pnl += amt; pos.fund += amt;
+  }
+  function act(d) {
+    const s = B.st;
+    if (s.pos && d.act !== "WAIT" && d.act !== s.pos.side) closePart(1, d.p, d.t, "signaal draait");
+    if (s.pos || d.act === "WAIT" || s.bal < 50) return;
+    if (s.cool && d.t < s.cool.until && s.cool.side === d.act) return;
+    open(d);
+  }
+  function mark(t, p) {
+    const s = B.st, e = equity(p);
+    s.eq.push([t, Math.round(e * 100) / 100]); if (s.eq.length > 3000) s.eq = s.eq.slice(-3000);
+    s.peak = Math.max(s.peak, e); s.maxDD = Math.max(s.maxDD, (1 - e / s.peak) * 100);
+  }
+  const slim = (d) => ({ t: d.t, p: d.p, comp: d.comp, agree: d.agree, act: d.act, lev: d.lev, why: d.why, ag: Object.fromEntries(Object.entries(d.ag).map(([k, v]) => [k, { s: v.s, r: v.r }])) });
+
+  function processCandles() {
+    const s = B.st, C = B.C;
+    if (C.length < WARMUP + 20) return;
+    const I = indicators(C);
+    let first = C.findIndex((k) => k.t > s.lastTs);
+    if (first < 0) return;
+    if (!s.lastTs) { first = C.length - 1; logE(Date.now(), "Bot gestart met 1.000 USDT (papiergeld)"); }
+    else if (first === 0 || C[first].t - s.lastTs > TFMS) logE(Date.now(), "Let op: gat in de data, een deel van de gemiste periode kon niet nagespeeld worden");
+    first = Math.max(first, WARMUP);
+    const caught = C.length - first;
+    for (let i = first; i < C.length; i++) {
+      const k = C[i];
+      if (s.pos) { payFunding(k); stepPrice(k.h, k.l, k.t + TFMS); }
+      const d = decide(I, C, i, i === C.length - 1);
+      s.lastDec = slim(d);
+      if (!s.paused) act(d);
+      s.lastTs = k.t;
+      mark(k.t + TFMS, k.c);
+    }
+    if (caught > 1) logE(Date.now(), `${caught} gemiste kaarsen nagespeeld`);
+    save();
+  }
+
+  /* ------------------------------------------------------------ planning */
+  async function cycle() {
+    if (B.busy) return; B.busy = true;
+    try {
+      const now = Date.now(), from = (B.st.lastTs || now) - (WARMUP + 120) * TFMS;
+      const [C] = await Promise.all([fetchKlines(from), fetchOI(from), fetchFunding().catch(() => {}), fetchTicker().catch(() => {})]);
+      B.C = C; processCandles(); B.err = null;
+    } catch (e) { B.err = "Bybit niet bereikbaar, nieuwe poging bij de volgende kaars"; }
+    B.busy = false; schedule(); render(true);
+  }
+  function schedule() {
+    clearTimeout(B.timer);
+    const now = Date.now(), next = Math.ceil((now + 1000) / TFMS) * TFMS + 8000;
+    B.next = next; B.timer = setTimeout(cycle, next - now);
+  }
+  function liqWS() {
+    let ws, ping;
+    const open = () => {
+      try { ws = new WebSocket("wss://stream.bybit.com/v5/public/linear"); } catch (e) { return; }
+      ws.onopen = () => { B.liqWS = true; ws.send(JSON.stringify({ op: "subscribe", args: ["allLiquidation.BTCUSDT"] })); ping = setInterval(() => ws.readyState === 1 && ws.send('{"op":"ping"}'), 20000); };
+      ws.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (!m.topic || !Array.isArray(m.data)) return;
+        for (const x of m.data) B.liqLive.push({ t: +x.T, side: x.S === "Buy" ? "long" : "short", usd: +x.v * +x.p }); // Buy = long geliquideerd
+        const cut = Date.now() - 3 * 3600e3;
+        if (B.liqLive.length && B.liqLive[0].t < cut) B.liqLive = B.liqLive.filter((x) => x.t >= cut);
+      };
+      ws.onclose = () => { B.liqWS = false; clearInterval(ping); setTimeout(open, 10000); };
+      ws.onerror = () => { try { ws.close(); } catch (e) {} };
+    };
+    open();
+  }
+  let lastSave = 0, lastDraw = 0;
+  function onPrice(p) {
+    B.price = p;
+    if (!B.st || B.busy) return;
+    if (B.st.pos && stepPrice(p, p, Date.now())) { save(); render(true); return; }
+    const now = Date.now();
+    if (B.st.pos && now - lastSave > 10000) { lastSave = now; save(); }
+    if (now - lastDraw > 1000 && document.visibilityState === "visible") { lastDraw = now; render(false); }
+  }
+
+  /* ------------------------------------------------------------ weergave */
+  const ACT_TXT = { LONG: "LONG", SHORT: "SHORT", WAIT: "WAIT" };
+  function bar(s) {
+    const w = Math.abs(s) / 2, left = s >= 0 ? 50 : 50 - w;
+    return `<div class="bbar"><i style="left:${left}%;width:${w}%;background:${s >= 0 ? "var(--pos)" : "var(--neg)"}"></i></div>`;
+  }
+  function stats() {
+    const T = B.st.trades, wins = T.filter((t) => t.pnl > 0), gp = wins.reduce((a, t) => a + t.pnl, 0), gl = -T.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
+    return { n: T.length, wr: T.length ? (wins.length / T.length) * 100 : null, pf: gl ? gp / gl : gp ? Infinity : null, avgR: T.length ? T.reduce((a, t) => a + t.R, 0) / T.length : null };
+  }
+  function render(full) {
+    if (!$b("bot") || !B.st) return;
+    const s = B.st, p = B.price || (B.live && B.live.p) || (B.C.length ? B.C[B.C.length - 1].c : null), e = equity(p), st = stats();
+    const ret = (e / START_BAL - 1) * 100;
+    $b("bot-status").textContent = B.err ? "offline" : s.paused ? "pauze" : B.busy ? "analyseert…" : "actief";
+    $b("bot-status").className = "badge" + (!B.err && !s.paused ? " live" : "");
+    $b("bot-kpis").innerHTML = [
+      ["Equity", usdt(e), `vrije balans ${usdt(s.bal)}`, ""],
+      ["Rendement", sg(ret) + "%", `sinds ${new Date(s.start).toLocaleDateString("nl-BE")}`, ret >= 0 ? "up" : "down"],
+      ["Trades", String(st.n), st.n ? `winrate ${Math.round(st.wr)}% · gem. ${sg(st.avgR)}R` : "nog geen", ""],
+      ["Max drawdown", "−" + s.maxDD.toFixed(1).replace(".", ",") + "%", st.pf != null ? `profit factor ${st.pf === Infinity ? "∞" : st.pf.toFixed(2).replace(".", ",")}` : "", s.maxDD > 15 ? "down" : ""],
+    ].map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+    // open positie (live)
+    const pos = s.pos;
+    if (pos && p) {
+      const u = upnl(pos, p), roe = (u / pos.margin) * 100, L = pos.side === "LONG";
+      $b("bot-pos").innerHTML = `<div class="bpos ${L ? "long" : "short"}"><div class="bpos-h"><b>${pos.side} ${pos.lev}×</b> <span class="muted">sinds ${hm(pos.t)}</span>
+        <span class="${u >= 0 ? "up" : "down"} bpnl">${sg(u)} USDT (${sg(roe, 1)}%)</span></div>
+        <div class="bpos-g"><span>Entry <b>${fp(pos.entry)}</b></span><span>Nu <b>${fp(p)}</b></span><span>Grootte <b>${pos.qty.toFixed(4).replace(".", ",")} BTC</b></span>
+        <span>Marge <b>${usdt(pos.margin)}</b></span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
+        <span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span><span>Liquidatie <b>${fp(pos.liq)}</b></span></div></div>`;
+    } else $b("bot-pos").innerHTML = `<div class="muted bnone">Geen open positie.</div>`;
+    if (!full) return;
+    const d = s.lastDec;
+    if (d) {
+      const col = d.act === "LONG" ? "var(--pos)" : d.act === "SHORT" ? "var(--neg)" : "var(--muted)";
+      $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Hoofdagent · analyse ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
+        <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Totaalscore</div><div class="v" style="color:${col}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
+        <div class="bgauge">${bar(d.comp)}<span style="left:35%"></span><span style="left:65%"></span></div>
+        <div class="bot-next">Volgende analyse om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · drempel ±30 · hefboom 5× (30) tot 10× (72+)</div>`;
+      $b("bot-agents").innerHTML = Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">(${Math.round(W[k] * 100)}%)</span></span>
+        <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
+    } else $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`;
+    $b("bot-trades").innerHTML = s.trades.length ? `<div class="k" style="margin-bottom:4px">Laatste trades</div>` + s.trades.slice(0, 12).map((t) =>
+      `<div class="btr"><span class="${t.side === "LONG" ? "up" : "down"}">${t.side === "LONG" ? "▲" : "▼"} ${t.side} ${t.lev}×</span><span class="muted">${hm(t.t0)}</span>
+       <span>${fp(t.entry)} → ${fp(t.exit)}</span><b class="${t.pnl >= 0 ? "up" : "down"}">${sg(t.pnl)} (${sg(t.R, 1)}R)</b><span class="muted btr-how">${t.how}</span></div>`).join("") : "";
+    $b("bot-log").innerHTML = s.log.slice(0, 8).map((l) => `<div><span class="muted">${hm(l.t)}</span> ${l.msg}</div>`).join("");
+    $b("bot-pause").textContent = s.paused ? "▶ Hervatten" : "⏸ Pauze";
+    drawEq();
+  }
+  function drawEq() {
+    if (!window.Chart || !$b("bot-eq")) return;
+    const E = B.st.eq, data = E.map(([t, e]) => ({ x: t, y: e }));
+    const C = { line: css("--line"), muted: css("--muted"), accent: css("--accent") };
+    if (B.chart) { B.chart.data.datasets[0].data = data; B.chart.update("none"); return; }
+    B.chart = new Chart($b("bot-eq"), {
+      type: "line", data: { datasets: [{ data, parsing: false, borderColor: C.accent, borderWidth: 1.5, pointRadius: 0, fill: { target: { value: START_BAL }, above: "rgba(34,197,94,.12)", below: "rgba(239,68,68,.12)" } }] },
+      options: { animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"], interaction: { mode: "nearest", axis: "x", intersect: false },
+        scales: { x: { type: "linear", ticks: { color: C.muted, font: { size: 10 }, maxTicksLimit: 5, callback: (v) => new Date(v).toLocaleDateString("nl-BE", { day: "numeric", month: "short" }) }, grid: { color: C.line } },
+          y: { position: "right", ticks: { color: C.muted, font: { size: 10 } }, grid: { color: C.line } } },
+        plugins: { legend: { display: false }, annotation: { annotations: { base: { type: "line", yMin: START_BAL, yMax: START_BAL, borderColor: C.muted, borderWidth: 1, borderDash: [3, 3] } } },
+          tooltip: { displayColors: false, callbacks: { title: (it) => hm(it[0].parsed.x), label: (it) => it.parsed.y.toFixed(2).replace(".", ",") + " USDT" } } } },
+    });
+  }
+  function wireUI() {
+    $b("bot-pause").addEventListener("click", () => { B.st.paused = !B.st.paused; logE(Date.now(), B.st.paused ? "Gepauzeerd: geen nieuwe trades" : "Hervat"); save(); render(true); });
+    $b("bot-reset").addEventListener("click", () => {
+      if (!confirm("Bot resetten naar 1.000 USDT? Alle trades en de open positie worden gewist.")) return;
+      B.st = fresh(); save(); B.chart?.destroy(); B.chart = null; cycle();
+    });
+  }
+
+  window.BOT = {
+    start() {
+      load(); wireUI(); render(true); liqWS(); cycle();
+      // telefoon/tab sliep: timers lopen niet → bij terugkomst meteen de gemiste kaarsen naspelen
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && B.next && Date.now() > B.next) cycle(); });
+    },
+    onPrice,
+    redraw() { B.chart?.destroy(); B.chart = null; render(true); },
+  };
+})();
