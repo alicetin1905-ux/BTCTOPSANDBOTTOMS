@@ -309,7 +309,7 @@ function startWS() {
 /* ---------------------------------------------------------------- WEEKGRAFIEK */
 const WK_RANGES = { "6m": 26, "1j": 52, "2j": 104, "4j": 208, alles: 0 };
 const DY_RANGES = { "1m": 30, "3m": 91, "6m": 182, "1j": 365, "2j": 730 };
-S.wkTF = "w"; S.wkR = { w: "2j", d: "3m" };
+S.wkTF = "d"; S.wkR = { w: "2j", d: "3m" };
 const isDay = () => S.wkTF === "d";
 const curCandles = () => (isDay() ? S.days : S.weeks);
 function wkChips() {
