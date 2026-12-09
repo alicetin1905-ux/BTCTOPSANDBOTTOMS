@@ -74,6 +74,6 @@ async function ntfy(title, body, tags) {
   const sg = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2).replace(".", ",");
   if (last && last.t1 !== before.tr) await ntfy(`Paper bot: ${last.side} gesloten ${sg(last.pnl)} USDT`, `${last.how} · ${fp(last.entry)} → ${fp(last.exit)} · balans ${st.bal.toFixed(2).replace(".", ",")} USDT`, last.pnl >= 0 ? "white_check_mark" : "x");
   if (pos && pos.t !== before.pos) await ntfy(`Paper bot: ${pos.side} ${pos.lev}× geopend @ ${fp(pos.entry)}`, `Stop ${fp(pos.sl)} · marge ${pos.margin.toFixed(2).replace(".", ",")} USDT`, pos.side === "LONG" ? "chart_with_upwards_trend" : "chart_with_downwards_trend");
-  if (d && before.reg != null && d.reg !== before.reg) await ntfy(`Paper bot: trend (6u-kaart) naar ${d.act}`, d.why, "arrows_counterclockwise");
+  if (d && before.reg != null && d.reg !== before.reg) await ntfy(`Paper bot: trend (2u-kaart) naar ${d.act}`, d.why, "arrows_counterclockwise");
   console.log(`OK · ${C.length} kaarsen tot ${new Date(C[C.length - 1].t).toISOString()} · balans ${st.bal.toFixed(2)} · ${pos ? pos.side + " " + pos.lev + "× @ " + pos.entry : "geen positie"} · ${d ? d.act + " " + d.comp : ""}`);
 })().catch((e) => { console.error("Fout:", e.stack || e); process.exit(1); });

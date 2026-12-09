@@ -1,8 +1,8 @@
 /* Paper Trade Bot — volledig gesimuleerd in de browser. Er worden GEEN echte orders geplaatst.
  *
- * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 6-uurskaart (EMA20 vs EMA50 met 0,5% marge, op de laatst
- * afgesloten 6u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
- * meeschuivende stop op 3× de 6u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
+ * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 2-uurskaart (EMA20 vs EMA50 met 0,3% marge, op de laatst
+ * afgesloten 2u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
+ * meeschuivende stop op 4× de 2u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
  * de positie dicht. 10× hefboom, grootte zo dat een stop 5% van de balans kost.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents bepalen mee of er ingestapt wordt: alleen als hun totaalscore in de richting van de schakelaar wijst
@@ -36,9 +36,10 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 6, margin: 0.005, mult: 3, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 6u-kaart, 0,5% drempel, stop 3× ATR, 10× hefboom; grootte puur uit 5% risico
+  const SWITCH = { on: true, hours: 2, margin: 0.003, mult: 4, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 2u-kaart, 0,3% drempel, stop 4× ATR, 10× hefboom; grootte puur uit 5% risico
   // Getest (sept 2020 – dec 2026): 12u/1%/2,5× +144% (daling 41%); 6u/0,5%/3× +217% (daling 46%, ~65 trades/jaar, sinds 2023 +188% vs +50%).
   // Let op: 6u is gevoeliger voor de instellingen (0,7% drempel: +50%; stop 2,5×: +88%).
+  // 2u/0,3%/4× (actief, keuze van de gebruiker): +77%, daling 65%, ~150 trades/jaar; 2u met stop 3× verliest (−29% tot −55%).
   const SWH = SWITCH.hours + "u", SWM = String(SWITCH.margin * 100).replace(".", ",") + "%";
   // agT: instap alleen als de agents-score in de richting van de schakelaar minstens agT is (null = agents beslissen niet mee);
   // agN: en minstens agN agents in die richting. Sluiten gebeurt altijd door stop of schakelaar.
