@@ -1,8 +1,8 @@
 /* Paper Trade Bot — volledig gesimuleerd in de browser. Er worden GEEN echte orders geplaatst.
  *
- * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 12-uurskaart (EMA20 vs EMA50 met 1% marge, op de laatst
- * afgesloten 12u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
- * meeschuivende stop op 2,5× de 12u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
+ * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 6-uurskaart (EMA20 vs EMA50 met 0,5% marge, op de laatst
+ * afgesloten 6u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
+ * meeschuivende stop op 3× de 6u-ATR (maar altijd vóór de liquidatieprijs); wisselt de schakelaar, dan gaat
  * de positie dicht. 10× hefboom, grootte zo dat een stop 5% van de balans kost.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents bepalen mee of er ingestapt wordt: alleen als hun totaalscore in de richting van de schakelaar wijst
@@ -36,10 +36,13 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 10× hefboom; grootte puur uit 5% risico (geen margegrens)
+  const SWITCH = { on: true, hours: 6, margin: 0.005, mult: 3, lev: 10, mMin: 0, mMax: 1, agT: 0, agN: 0 }; // 6u-kaart, 0,5% drempel, stop 3× ATR, 10× hefboom; grootte puur uit 5% risico
+  // Getest (sept 2020 – dec 2026): 12u/1%/2,5× +144% (daling 41%); 6u/0,5%/3× +217% (daling 46%, ~65 trades/jaar, sinds 2023 +188% vs +50%).
+  // Let op: 6u is gevoeliger voor de instellingen (0,7% drempel: +50%; stop 2,5×: +88%).
+  const SWH = SWITCH.hours + "u", SWM = String(SWITCH.margin * 100).replace(".", ",") + "%";
   // agT: instap alleen als de agents-score in de richting van de schakelaar minstens agT is (null = agents beslissen niet mee);
   // agN: en minstens agN agents in die richting. Sluiten gebeurt altijd door stop of schakelaar.
-  // 12u-kaarsen uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
+  // schakelaar-kaarsen (SWITCH.hours) uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
   function switchBars(C) {
     const P = SWITCH.hours * 36e5, bars = [], idx = new Map();
     for (const k of C) { const t = Math.floor(k.t / P) * P, j = idx.get(t);
@@ -50,7 +53,7 @@
       const pc = i ? bars[i - 1].c : b.c, tr = Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); atr = atr == null ? tr : (atr * 13 + tr) / 14;
       const sp = e20 / e50 - 1; Object.assign(b, { e20, e50, atr, sp, reg: sp > SWITCH.margin && b.c > e50 ? 1 : sp < -SWITCH.margin && b.c < e50 ? -1 : 0 });
     });
-    return { P, bars, at: (t) => { const j = idx.get(Math.floor(t / P) * P); return j ? bars[j - 1] : null; } }; // laatst áfgesloten 12u-kaars
+    return { P, bars, at: (t) => { const j = idx.get(Math.floor(t / P) * P); return j ? bars[j - 1] : null; } }; // laatst áfgesloten schakelaar-kaars
   }
   const RG = { on: false, type: "bb", n: 20, k: 2, lo: 30, hi: 70, risk: 0.5, stop: 2, ttl: 24, lev: 3, lstop: 1, rr: 1.5, rel: 2, lttl: 72 };
   const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
@@ -323,8 +326,8 @@
       const b = I.sw.at(C[i].t), reg = b ? b.reg : 0, act = reg > 0 ? "LONG" : reg < 0 ? "SHORT" : "WAIT";
       const dirScore = reg * comp, nDir = reg ? Object.values(ag).filter((a) => Math.sign(a.s) === reg && Math.abs(a.s) >= 10).length : 0;
       const enter = reg !== 0 && (SWITCH.agT == null || (dirScore >= SWITCH.agT && nDir >= SWITCH.agN));
-      const why = act === "WAIT" ? "schakelaar op WAIT: geen duidelijke trend op de 12u-kaart → geen positie"
-        : SWITCH.agT == null ? `schakelaar op ${act} → ${act.toLowerCase()} vasthouden met meeschuivende stop (${String(SWITCH.mult).replace(".", ",")}× 12u-ATR)`
+      const why = act === "WAIT" ? `schakelaar op WAIT: geen duidelijke trend op de ${SWH}-kaart → geen positie`
+        : SWITCH.agT == null ? `schakelaar op ${act} → ${act.toLowerCase()} vasthouden met meeschuivende stop (${String(SWITCH.mult).replace(".", ",")}× ${SWH}-ATR)`
         : enter ? `schakelaar op ${act} en agents bevestigen (${comp > 0 ? "+" : ""}${comp}, ${nDir}/5 mee) → ${act.toLowerCase()}`
         : `schakelaar op ${act}, maar agents bevestigen niet (${comp > 0 ? "+" : ""}${comp}, ${nDir}/5 mee; nodig ${reg > 0 ? "≥ " + (SWITCH.agT ? "+" : "") : "≤ " + (SWITCH.agT ? "−" : "")}${Math.abs(SWITCH.agT)}${SWITCH.agN ? ` en ${SWITCH.agN}/5` : ""}) → wachten`;
       return { t: C[i].t + TFMS, p: C[i].c, atr: b ? b.atr : I.atr[i], ag, comp, agree, act, lev: SWITCH.lev, why, reg, sp: b ? b.sp : null, adx: I.adx[i],
@@ -515,7 +518,7 @@
     if (B.busy) return; B.busy = true;
     try {
       const now = Date.now(), from = (B.st.lastTs || now) - (WARMUP + 120) * TFMS;
-      // ≥ ~120 dagen 1u-kaarsen, zodat de EMA50 op de 12u-kaart goed ingelopen is
+      // ≥ ~120 dagen 1u-kaarsen, zodat de EMA50 op de schakelaar-kaart goed ingelopen is
       let C;
       try {
         [C] = await Promise.all([fetchKlines(Math.min(from, now - 2900 * TFMS)), fetchOI(from).catch(() => {}), fetchFunding().catch(() => {}), fetchFundV().catch(() => {}), fetchTicker().catch(() => {})]);
@@ -578,7 +581,7 @@
   }
   const tm = (t) => new Date(t).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
   const srvNext = () => { const n = B.st && B.st.srv && B.st.srv.next; return n && n > Date.now() - 20 * 60e3 ? n : Math.ceil(Date.now() / 36e5) * 36e5 + 6 * 60e3; };
-  const swHours = () => { const d = new Date(); return [0, 12].map((h) => tm(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h))).join(" en "); };
+  const swHours = () => { const d = new Date(); return Array.from({ length: 24 / SWITCH.hours }, (_, i) => i * SWITCH.hours).map((h) => tm(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h))).join(" en "); };
   const sideCls = (a) => (a === "LONG" ? "l" : a === "SHORT" ? "s" : "w");
   // één zin: wat doet de bot nu?
   function nowLine(s, d, u) {
@@ -589,7 +592,7 @@
     if (s.paused) return { c: "w", i: "⏸", t: "<b>Gepauzeerd</b> — geen nieuwe trades" };
     if (!d) return { c: "w", i: "…", t: "Eerste analyse wordt geladen" };
     if (d.mode === "hold") {
-      if (!d.reg) return { c: "w", i: "⏸", t: "<b>Geen positie</b> — schakelaar staat op WAIT", sub: "Geen duidelijke trend op de 12u-kaart" };
+      if (!d.reg) return { c: "w", i: "⏸", t: "<b>Geen positie</b> — schakelaar staat op WAIT", sub: `Geen duidelijke trend op de ${SWH}-kaart` };
       if (!d.enter) return { c: "w", i: "⏳", t: `<b>Wacht op de agents</b> om ${d.act} te bevestigen`, sub: `Agents ${d.comp > 0 ? "+" : ""}${d.comp}, nodig ${d.reg > 0 ? "0 of hoger" : "0 of lager"}` };
       return { c: sideCls(d.act), i: "→", t: `<b>Klaar om ${d.act} te openen</b>` };
     }
@@ -599,7 +602,7 @@
   const cd = (ms) => { ms = Math.max(0, ms); const h = Math.floor(ms / 36e5), m = Math.floor(ms / 6e4) % 60, x = Math.floor(ms / 1e3) % 60;
     return (h ? h + "u " : "") + String(m).padStart(h ? 2 : 1, "0") + "m " + String(x).padStart(2, "0") + "s"; };
   const pct = (v, d = 2) => sg(v * 100, d) + "%";
-  // 12u-kaarsen + de lopende kaars met de live prijs (voorlopige EMA's en stand)
+  // schakelaar-kaarsen + de lopende kaars met de live prijs (voorlopige EMA's en stand)
   function swLive(p) {
     const S = B.sw; if (!S || !S.bars.length) return null;
     const now = Date.now(), cur = Math.floor(now / S.P) * S.P, last = S.bars[S.bars.length - 1];
@@ -630,18 +633,18 @@
     const line = (k) => cl.map((b, i) => `${sc.X(i)},${sc.Y(b[k])}`).join(" ");
     const rib = cl.map((b, i) => `<rect class="rg${b.reg}" x="${(i * dx).toFixed(1)}" y="${H - 9}" width="${(dx - 1).toFixed(1)}" height="5" rx="1"/>`).join("");
     const st = regTxt(d.reg), c = sideCls(st);
-    const mp = d.sp != null ? spPos(d.sp) : 50;
-    return `<div class="tile-h"><span class="tnum">1</span><div><b>Richting</b><div class="s">12u-trendfilter · EMA20 vs EMA50</div></div>
+    const mp = d.sp != null ? spPos(d.sp) : 50, zl = spPos(-SWITCH.margin).toFixed(2), zr = spPos(SWITCH.margin).toFixed(2);
+    return `<div class="tile-h"><span class="tnum">1</span><div><b>Richting</b><div class="s">${SWH}-trendfilter · EMA20 vs EMA50</div></div>
         <span class="tstate ${c}"><i class="ldot"></i>${st}</span></div>
-      <div class="ttc"><svg viewBox="0 0 ${W} ${H}" class="ttsvg" aria-label="12-uurskaarsen met EMA20 en EMA50">
+      <div class="ttc"><svg viewBox="0 0 ${W} ${H}" class="ttsvg" aria-label="${SWITCH.hours}-uurskaarsen met EMA20 en EMA50">
         <polyline class="e50" points="${line("e50")}"/><polyline class="e20" points="${line("e20")}"/>
         ${cl.map((b, i) => candle(b, i, sc)).join("")}<g id="tt-live"></g>${rib}<rect id="tt-rl" y="${H - 9}" height="5" rx="1"/></svg>
         <i class="ttdot" id="tt-dot"></i></div>
       <div class="ttlg"><span><i class="e20"></i>EMA20</span><span><i class="e50"></i>EMA50</span><span><i class="rb"></i>stand per kaars</span><span class="ttlv">gestippeld = lopende kaars</span></div>
       <div class="tmeter"><div class="tm-z"><span>SHORT</span><span>WAIT</span><span>LONG</span></div>
-        <div class="tm-bar"><i class="tm-c" style="left:${mp}%"><em style="${mp < 12 ? "left:-2px;transform:none" : mp > 88 ? "left:auto;right:-2px;transform:none" : ""}">${d.sp != null ? (Math.abs(d.sp) > 0.03 ? (d.sp < 0 ? "◂ " : "") + pct(d.sp, 1) + (d.sp > 0 ? " ▸" : "") : pct(d.sp, 1)) : "–"}</em></i><i class="tm-l" id="tt-ml"></i></div>
-        <div class="tm-t"><span>−3%</span><span style="left:33.33%">−1%</span><span style="left:50%">0</span><span style="left:66.67%">+1%</span><span>+3%</span></div></div>
-      <div class="s">Afstand EMA20 tot EMA50 bij het laatste slot: <b class="${d.reg > 0 ? "up" : d.reg < 0 ? "down" : ""}">${d.sp != null ? pct(d.sp, 2) : "–"}</b> → <b>${st}</b>. Boven +1%: LONG, onder −1%: SHORT.</div>
+        <div class="tm-bar" style="--zl:${zl}%;--zr:${zr}%"><i class="tm-c" style="left:${mp}%"><em style="${mp < 12 ? "left:-2px;transform:none" : mp > 88 ? "left:auto;right:-2px;transform:none" : ""}">${d.sp != null ? (Math.abs(d.sp) > 0.03 ? (d.sp < 0 ? "◂ " : "") + pct(d.sp, 1) + (d.sp > 0 ? " ▸" : "") : pct(d.sp, 1)) : "–"}</em></i><i class="tm-l" id="tt-ml"></i></div>
+        <div class="tm-t"><span>−3%</span><span style="left:${zl}%">−${SWM}</span><span style="left:50%">0</span><span style="left:${zr}%">+${SWM}</span><span>+3%</span></div></div>
+      <div class="s">Afstand EMA20 tot EMA50 bij het laatste slot: <b class="${d.reg > 0 ? "up" : d.reg < 0 ? "down" : ""}">${d.sp != null ? pct(d.sp, 2) : "–"}</b> → <b>${st}</b>. Boven +${SWM}: LONG, onder −${SWM}: SHORT.</div>
       <div class="tlive"><div class="tl-r"><span>Lopende kaars sluit over <b id="tt-cd">…</b></span><span id="tt-pv"></span></div><div class="tl-p"><i id="tt-pg"></i></div></div>`;
   }
   function trendLive(L) {
@@ -827,12 +830,12 @@
       wire("s" + i, off ? "off" : "a", 60); wire("a" + i, off || v == null ? "off" : c, v || 0, 1.4 + W[k] * 8);
       const lb = $b("wl-" + i), ct = v == null ? "" : fmtS(W[k] * v), lc = "wl " + (v == null ? "" : sc3(W[k] * v * 3));
       if (lb.textContent !== ct) lb.textContent = ct; if (lb.getAttribute("class") !== lc) lb.setAttribute("class", lc); });
-    // 12u-filter met aftelring
+    // schakelaar-tegel met aftelring
     const L = d && d.mode === "hold" ? swLive(p) : null, reg = d ? d.reg : 0;
-    tile("bt-sw", "12U-TREND", d ? regTxt(reg) : "…", L ? `nu ${pct(L.fb.sp, 1)}` : "", reg > 0 ? "p" : reg < 0 ? "n" : "z");
+    tile("bt-sw", SWH.toUpperCase() + "-TREND", d ? regTxt(reg) : "…", L ? `nu ${pct(L.fb.sp, 1)}` : "", reg > 0 ? "p" : reg < 0 ? "n" : "z");
     if (L) { const sw = $b("bt-sw"), w = sw.offsetWidth, h = sw.offsetHeight, P = 2 * (w + h) - (8 - 2 * Math.PI) * 11, k = 1 - (L.end - Date.now()) / L.P;
       const rc = sw.querySelector(".btring rect"), da = `${(P * k).toFixed(1)} ${P.toFixed(1)}`; if (rc.getAttribute("stroke-dasharray") !== da) rc.setAttribute("stroke-dasharray", da); }
-    if (d && B.lastReg != null && B.lastReg !== reg) { flash("bt-sw", 0, "flip"); toast(`12u-trend wisselt naar <b>${regTxt(reg)}</b>`, reg > 0 ? "l" : reg < 0 ? "s" : ""); }
+    if (d && B.lastReg != null && B.lastReg !== reg) { flash("bt-sw", 0, "flip"); toast(`${SWH}-trend wisselt naar <b>${regTxt(reg)}</b>`, reg > 0 ? "l" : reg < 0 ? "s" : ""); }
     if (d) B.lastReg = reg;
     wire("ssw", off ? "off" : "a", 40); wire("swh", off || !d ? "off" : reg > 0 ? "p" : reg < 0 ? "n" : "z", d && d.sp != null ? Math.abs(d.sp) * 1500 : 0, 3);
     // hoofdagent
@@ -934,7 +937,7 @@
       if (!$b("bot-tt")) { main.innerHTML = `<div class="tile" id="bot-tt"></div><div class="tile" id="bot-nt"></div>`; B.ttKey = B.ntKey = null; }
       const L = swLive(p);
       if (L && B.ttKey !== `${L.closed.length}|${L.prev.t}`) { B.ttKey = `${L.closed.length}|${L.prev.t}`; $b("bot-tt").innerHTML = trendTile(L, d); }
-      else if (!L) { B.ttKey = null; $b("bot-tt").innerHTML = `<div class="muted">12u-kaarsen worden geladen…</div>`; }
+      else if (!L) { B.ttKey = null; $b("bot-tt").innerHTML = `<div class="muted">${SWH}-kaarsen worden geladen…</div>`; }
       const nk = JSON.stringify([d.t, d.comp, d.enter, d.reg, pos && pos.side, Object.values(d.ag).map((a) => a.s)]);
       if (B.ntKey !== nk) {
         B.ntKey = nk; $b("bot-nt").innerHTML = netTile(d, pos);

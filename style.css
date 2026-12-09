@@ -293,7 +293,7 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .bt.src.x::before { background: var(--neg); box-shadow: none; animation: none; }
 .bt.tick .btv { animation: tickU .6s ease-out; } .bt.tick.dn .btv { animation-name: tickD; }
 @keyframes tickU { from { color: var(--pos); } } @keyframes tickD { from { color: var(--neg); } }
-/* aftelring rond de 12u-tegel */
+/* aftelring rond de trend-tegel */
 .btring { position: absolute; inset: -1.5px; width: calc(100% + 3px); height: calc(100% + 3px); overflow: visible; pointer-events: none; }
 .btring rect { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; opacity: .9; filter: drop-shadow(0 0 3px rgba(247,147,26,.6)); }
 /* stroomstoot / omslag / trade */
@@ -343,7 +343,7 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .bpos-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .bpos-g .v { font-size: 14px; font-weight: 650; }
 .bpos-g .s { font-size: 11px !important; }
-/* live tegels: 12u-trendfilter en agent-netwerk */
+/* live tegels: trendfilter en agent-netwerk */
 .tile { position: relative; margin-top: 8px; padding: 12px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); overflow: hidden; }
 .tile + .tile { margin-top: 10px; }
 .tile-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -377,7 +377,7 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .tm-z { display: flex; font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--muted); margin-bottom: 3px; }
 .tm-z span { flex: 1; text-align: center; } .tm-z span:first-child { color: var(--neg); } .tm-z span:last-child { color: var(--pos); }
 .tm-bar { position: relative; height: 10px; border-radius: 5px; margin-top: 16px;
-  background: linear-gradient(90deg, rgba(255,92,92,.55), rgba(255,92,92,.2) 33.33%, var(--line) 33.33%, var(--line) 66.67%, rgba(61,220,132,.2) 66.67%, rgba(61,220,132,.55)); }
+  background: linear-gradient(90deg, rgba(255,92,92,.55), rgba(255,92,92,.2) var(--zl, 33.33%), var(--line) var(--zl, 33.33%), var(--line) var(--zr, 66.67%), rgba(61,220,132,.2) var(--zr, 66.67%), rgba(61,220,132,.55)); }
 .tm-c { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); }
 .tm-c em { position: absolute; bottom: 17px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 10.5px; font-weight: 800; white-space: nowrap; color: var(--text); }
 .tm-l { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--accent); background: var(--card2); animation: ldot 1.6s ease-in-out infinite; transition: left .5s; }
