@@ -666,7 +666,7 @@
         <g class="nout ${out.c}"><rect x="96" y="227" width="148" height="28" rx="14"/><text x="170" y="245.5">${out.t}</text></g>
       </svg>
       <div class="nsel" id="bot-nsel"></div>
-      <div class="s">${d.reg ? `Nodig om ${d.act} te openen: totaalscore ${d.reg > 0 ? "0 of hoger" : "0 of lager"}. ` : ""}Groene pulsen = koopdruk, rode = verkoopdruk; hoe sneller en voller, hoe sterker het signaal. Tik op een agent voor de details.</div>
+      <div class="s">${pos ? "De positie loopt; de agents tellen pas weer bij de volgende instap. " : d.reg ? `Nodig om ${d.act} te openen: totaalscore ${d.reg > 0 ? "0 of hoger" : "0 of lager"}. ` : ""}Groene pulsen = koopdruk, rode = verkoopdruk; hoe sneller en voller, hoe sterker het signaal. Tik op een agent voor de details.</div>
       <div class="tlive"><div class="tl-r"><span>Analyse ${tm(d.t)} · volgende over <b id="nt-cd">…</b></span></div><div class="tl-p"><i id="nt-pg"></i></div></div>`;
   }
   function netSel(d) {
