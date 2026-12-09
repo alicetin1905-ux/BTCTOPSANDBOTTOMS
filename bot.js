@@ -18,6 +18,11 @@
 (function () {
   const TF = 60, TFMS = TF * 60000, KEY = "btc-paperbot-v2";
   const START_BAL = 1000, RISK = 0.05, FEE = 0.00055, MM = 0.005, WARMUP = 300;
+  // Orders: instap met een limietorder (maker-fee) op een pullback van PULL × ATR onder (long) / boven (short) de slotkoers,
+  // TTL uur geldig. TP1/TP2 zijn ook limietorders (maker). Stops blijven stop-market (taker). PULL < 0 = market-instap.
+  // Getest (9 fases): pullback-instap (0–1,5× ATR, met/zonder market-terugval) was gemiddeld níet beter dan market,
+  // omdat de sterkste bewegingen vaak niet terugkomen en dus gemist worden. TP-limietorders helpen wel een beetje.
+  const MAKER = 0.0002, PULL = -1, TTL = 4, LIMIT_TP = true, FALLBACK = false;
   const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
   const NAMES = { trend: "Trend-agent", mom: "Momentum-agent", vol: "Volume-agent", liq: "Liquidatie-agent", fund: "Funding/OI-agent" };
   const API = "https://api.bybit.com/v5/market/";
@@ -237,23 +242,41 @@
   /* ------------------------------------------------------------ positiebeheer */
   const upnl = (pos, p) => (pos.side === "LONG" ? p - pos.entry : pos.entry - p) * pos.qty;
   const equity = (p) => B.st.bal + (B.st.pos && p ? upnl(B.st.pos, p) : 0);
-  function open(d) {
-    const s = B.st, e = d.p, dir = d.act === "LONG" ? 1 : -1;
+  function place(d) {
+    const s = B.st, dir = d.act === "LONG" ? 1 : -1;
+    if (PULL < 0) return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp }, d.p, d.t, false);
+    s.order = { side: d.act, lim: d.p - dir * PULL * d.atr, atr: d.atr, lev: d.lev, t: d.t, exp: d.t + TTL * TFMS, score: d.comp, p0: d.p };
+    logE(d.t, `Limietorder ${d.act} ${d.lev}× @ ${fp(s.order.lim)} (pullback ${String(PULL).replace(".", ",")}× ATR, koers ${fp(d.p)}) · ${TTL} u geldig · score ${d.comp}`);
+  }
+  function cancelOrder(t, why, expired) { const o = B.st.order; if (!o) return; B.st.order = null; B.st.oexp = (B.st.oexp || 0) + (expired ? 1 : 0); B.st.lastExp = expired ? o.side : null; logE(t, `Limietorder ${o.side} @ ${fp(o.lim)} geannuleerd (${why})`); }
+  // limietorder gevuld? (kaars: hi/lo, live: hi = lo = prijs). Gevuld pas als de prijs er dóór gaat, niet bij aanraken.
+  function checkOrder(k, t) {
+    const s = B.st, o = s.order; if (!o) return false;
+    const L = o.side === "LONG";
+    if (!(L ? k.l < o.lim : k.h > o.lim)) return false;
+    const e = k.o != null ? (L ? Math.min(o.lim, k.o) : Math.max(o.lim, k.o)) : o.lim;
+    s.order = null; s.ofill = (s.ofill || 0) + 1; openAt(o, e, t, true);
+    const pos = s.pos; // voorzichtig: raakt dezelfde kaars ook de stop, dan telt die (TP's pas vanaf de volgende kaars)
+    if (pos && (L ? k.l <= pos.sl : k.h >= pos.sl)) closePart(1, pos.sl, t, "stop loss");
+    return true;
+  }
+  function openAt(o, e, t, maker) {
+    const s = B.st, d = { act: o.side, atr: o.atr, lev: o.lev, comp: o.score, t }, dir = d.act === "LONG" ? 1 : -1;
     let dist = Math.max(3 * d.atr, e * 0.008);
     const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
     let qty = (s.bal * RISK) / dist;
     const maxN = s.bal * d.lev * 0.95; if (qty * e > maxN) qty = maxN / e;
-    const fee = qty * e * FEE;
+    const fee = qty * e * (maker ? MAKER : FEE);
     s.bal -= fee;
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
       tp1: e + dir * 1.5 * dist, tp2: e + dir * 3 * dist, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
-      t: d.t, score: d.comp, pnl: -fee, fund: 0, liq: e * (1 - dir * (1 / d.lev - MM)) };
-    logE(d.t, `${d.act} geopend @ ${fp(e)} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
+      t: d.t, score: d.comp, pnl: -fee, fund: 0, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
+    logE(d.t, `${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
   }
-  function closePart(frac, price, t, reason) {
+  function closePart(frac, price, t, reason, maker) {
     const s = B.st, pos = s.pos, dir = pos.side === "LONG" ? 1 : -1;
     const q = Math.min(frac >= 1 ? pos.qty : pos.q0 * frac, pos.qty);
-    const g = (price - pos.entry) * dir * q, fee = q * price * FEE;
+    const g = (price - pos.entry) * dir * q, fee = q * price * (maker ? MAKER : FEE);
     s.bal += g - fee; pos.qty -= q; pos.pnl += g - fee;
     if (pos.qty <= pos.q0 * 1e-6) finish(t, reason, price);
   }
@@ -273,11 +296,11 @@
     if (L ? lo <= pos.sl : hi >= pos.sl) { closePart(1, pos.sl, t, pos.trail ? "trailing stop" : pos.tp1Hit ? "break-even" : "stop loss"); return true; }
     let changed = false;
     if (!pos.tp1Hit && (L ? hi >= pos.tp1 : lo <= pos.tp1)) {
-      pos.tp1Hit = true; closePart(0.33, pos.tp1, t, "TP1"); if (!s.pos) return true;
+      pos.tp1Hit = true; closePart(0.33, pos.tp1, t, "TP1", LIMIT_TP); if (!s.pos) return true;
       pos.sl = pos.entry * (1 + (L ? 1 : -1) * 2 * FEE); logE(t, `TP1 geraakt @ ${fp(pos.tp1)} → 33% gesloten, stop naar break-even`); changed = true;
     }
     if (pos.tp1Hit && !pos.tp2Hit && (L ? hi >= pos.tp2 : lo <= pos.tp2)) {
-      pos.tp2Hit = true; closePart(0.25, pos.tp2, t, "TP2"); if (!s.pos) return true;
+      pos.tp2Hit = true; closePart(0.25, pos.tp2, t, "TP2", LIMIT_TP); if (!s.pos) return true;
       logE(t, `TP2 geraakt @ ${fp(pos.tp2)} → 25% gesloten, trailing stop voor de rest`); changed = true;
     }
     pos.best = L ? Math.max(pos.best, hi) : Math.min(pos.best, lo);
@@ -297,9 +320,13 @@
   function act(d) {
     const s = B.st;
     if (s.pos && d.act !== "WAIT" && d.act !== s.pos.side) closePart(1, d.p, d.t, "signaal draait");
-    if (s.pos || d.act === "WAIT" || s.bal < 50) return;
+    if (s.order && d.act !== "WAIT" && d.act !== s.order.side) cancelOrder(d.t, "signaal draait");
+    if (d.act === "WAIT") s.lastExp = null;
+    if (s.pos || s.order || d.act === "WAIT" || s.bal < 50) return;
     if (s.cool && d.t < s.cool.until && s.cool.side === d.act) return;
-    open(d);
+    const fb = FALLBACK && s.lastExp === d.act; s.lastExp = null;
+    if (fb) { logE(d.t, "Limietorder niet gevuld en signaal geldt nog → market-instap"); return openAt({ side: d.act, atr: d.atr, lev: d.lev, score: d.comp }, d.p, d.t, false); }
+    place(d);
   }
   function mark(t, p) {
     const s = B.st, e = equity(p);
@@ -321,6 +348,7 @@
     for (let i = first; i < C.length; i++) {
       const k = C[i];
       if (s.pos) { payFunding(k); stepPrice(k.h, k.l, k.t + TFMS); }
+      else if (s.order) { if (k.t >= s.order.exp) cancelOrder(k.t, "niet gevuld binnen " + TTL + " u", true); else checkOrder(k, k.t + TFMS); }
       const d = decide(I, C, i, i === C.length - 1);
       s.lastDec = slim(d);
       if (!s.paused) act(d);
@@ -368,6 +396,7 @@
     B.price = p;
     if (!B.st || B.busy) return;
     if (B.st.pos && stepPrice(p, p, Date.now())) { save(); render(true); return; }
+    if (!B.st.pos && B.st.order && Date.now() < B.st.order.exp && checkOrder({ h: p, l: p }, Date.now())) { save(); render(true); return; }
     const now = Date.now();
     if (B.st.pos && now - lastSave > 10000) { lastSave = now; save(); }
     if (now - lastDraw > 1000 && document.visibilityState === "visible") { lastDraw = now; render(false); }
@@ -404,6 +433,10 @@
         <div class="bpos-g"><span>Entry <b>${fp(pos.entry)}</b></span><span>Nu <b>${fp(p)}</b></span><span>Grootte <b>${pos.qty.toFixed(4).replace(".", ",")} BTC</b></span>
         <span>Marge <b>${usdt(pos.margin)}</b></span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
         <span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span><span>Liquidatie <b>${fp(pos.liq)}</b></span></div></div>`;
+    } else if (s.order && p) {
+      const o = s.order;
+      $b("bot-pos").innerHTML = `<div class="bpos ${o.side === "LONG" ? "long" : "short"}"><div class="bpos-h"><b>⏳ Limietorder ${o.side} ${o.lev}×</b>
+        <span class="muted">vervalt ${hm(o.exp)}</span></div><div class="bpos-g"><span>Limiet <b>${fp(o.lim)}</b></span><span>Nu <b>${fp(p)}</b> (${sg((o.lim / p - 1) * 100)}%)</span></div></div>`;
     } else $b("bot-pos").innerHTML = `<div class="muted bnone">Geen open positie.</div>`;
     if (!full) return;
     const d = s.lastDec;
