@@ -3,7 +3,7 @@
  * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 12-uurskaart (EMA20 vs EMA50 met 1% marge, op de laatst
  * afgesloten 12u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
  * meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht. 5% risico, max 3×,
- * marge per positie tussen 200 en 500 USDT.
+ * marge per positie tussen 20% en 50% van de balans.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents hieronder rekenen nog mee als informatie op het scherm, maar beslissen niet meer.
  *
@@ -35,7 +35,7 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 200, mMax: 500 }; // marge per positie 200–500 USDT
+  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 0.2, mMax: 0.5 }; // marge per positie 20–50% van de balans
   // 12u-kaarsen uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
   function switchBars(C) {
     const P = SWITCH.hours * 36e5, bars = [], idx = new Map();
@@ -361,8 +361,8 @@
     const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
     let qty = (s.bal * RISK * (rg ? RG.risk : 1)) / dist;
     const maxN = s.bal * d.lev * (hd ? 1 : 0.95); if (qty * e > maxN) qty = maxN / e;
-    if (hd) { // marge (= positiewaarde / hefboom) tussen mMin en mMax USDT, en nooit meer dan 95% van de balans
-      const mg = Math.min(Math.max((qty * e) / d.lev, Math.min(SWITCH.mMin, s.bal * 0.95)), SWITCH.mMax, s.bal * 0.95); qty = (mg * d.lev) / e; }
+    if (hd) { // marge (= positiewaarde / hefboom) tussen mMin en mMax × balans
+      const mg = Math.min(Math.max((qty * e) / d.lev, SWITCH.mMin * s.bal), SWITCH.mMax * s.bal); qty = (mg * d.lev) / e; }
     const fee = qty * e * (maker ? MAKER : FEE);
     s.bal -= fee;
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
@@ -370,6 +370,7 @@
       tp2: hd ? null : rg ? (dir * (o.tp2 - e) > dir * (o.tp1 - e) && dir * (o.tp2 - e) > 0 ? o.tp2 : e + dir * 1.5 * dist) : e + dir * 3 * dist,
       mode: hd ? "hold" : rg ? "range" : "trend", tstop: rg ? t + (RG.type === "liq" ? RG.lttl : RG.ttl) * TFMS : null, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
       t: d.t, score: d.comp, pnl: -fee, fund: 0, venue: pickVenue(d.act, t).v, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
+    s.pos.mPct = s.pos.margin / (s.bal + fee); // marge als % van de balans bij instap
     const pv = pickVenue(d.act, t);
     logE(d.t, `${rg ? "Range-" : ""}${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · funding via ${VENUES[pv.v]}${pv.r != null ? ` (${sg(pv.r * 100, 4)}%)` : ""} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
   }
@@ -536,7 +537,7 @@
       $b("bot-pos").innerHTML = `<div class="bpos ${L ? "long" : "short"}"><div class="bpos-h"><b>${pos.side} ${pos.lev}×</b> <span class="muted">sinds ${hm(pos.t)}</span>
         <span class="${u >= 0 ? "up" : "down"} bpnl">${sg(u)} USDT (${sg(roe, 1)}%)</span></div>
         <div class="bpos-g"><span>Entry <b>${fp(pos.entry)}</b></span><span>Nu <b>${fp(p)}</b></span><span>Grootte <b>${pos.qty.toFixed(4).replace(".", ",")} BTC</b></span>
-        <span>Marge <b>${usdt(pos.margin)}</b></span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.mode === "hold" ? "(meeschuivend)" : pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
+        <span>Marge <b>${usdt(pos.margin)}</b>${pos.mPct != null ? ` (${(pos.mPct * 100).toFixed(0)}% van balans)` : ""}</span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.mode === "hold" ? "(meeschuivend)" : pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
         ${pos.tp1 != null ? `<span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span>` : ""}<span>Liquidatie <b>${fp(pos.liq)}</b></span>
         <span>Funding via <b>${VENUES[pos.venue || "bybit"]}</b></span><span>Funding tot nu <b class="${pos.fund >= 0 ? "" : "down"}">${sg(pos.fund)} USDT</b></span></div></div>`;
     } else if (s.order && p) {
