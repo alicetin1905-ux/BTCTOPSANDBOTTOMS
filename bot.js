@@ -7,7 +7,7 @@
  *   4. Liquidaties geschatte liquidatieclusters (uit OI-opbouw) + live liquidaties (websocket)
  *   5. Funding/OI  funding rate (contrair) en OI-verandering t.o.v. prijs
  * Elke subagent geeft een score van −100 (bearish) tot +100 (bullish). De hoofdagent weegt ze,
- * beslist LONG / SHORT / WAIT en kiest 5×–10× hefboom op basis van de sterkte van de score.
+ * beslist LONG / SHORT / WAIT en kiest 3×, 5× of 7× hefboom op basis van de sterkte van de score.
  * Risico: 5% van de balans per trade, stop op 1,5× ATR. TP1 = 1R (50% sluiten, stop naar break-even),
  * TP2 = 2R (25% sluiten), rest met trailing stop (2× ATR). Kosten: 0,055% taker fee + funding.
  * De status staat in localStorage; bij het openen speelt de bot de gemiste kaarsen na.
@@ -211,7 +211,7 @@
     let act = "WAIT";
     if (comp >= 30 && agree >= 3 && ag.trend.s > -20) act = "LONG";
     else if (comp <= -30 && agree >= 3 && ag.trend.s < 20) act = "SHORT";
-    const a = Math.abs(comp), lev = a < 40 ? 5 : a < 48 ? 6 : a < 56 ? 7 : a < 64 ? 8 : a < 72 ? 9 : 10;
+    const a = Math.abs(comp), lev = a < 45 ? 3 : a < 60 ? 5 : 7;
     const why = act !== "WAIT" ? `${agree}/5 agents akkoord · ${lev}× hefboom`
       : a < 30 ? `score ${comp} is te zwak (drempel ±30)` : agree < 3 ? `maar ${agree}/5 agents akkoord (min. 3)` : "de trend-agent blokkeert";
     return { t: C[i].t + TFMS, p: C[i].c, atr: I.atr[i], ag, comp, agree, act, lev, why };
@@ -395,7 +395,7 @@
       $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Hoofdagent · analyse ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
         <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Totaalscore</div><div class="v" style="color:${col}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
         <div class="bgauge">${bar(d.comp)}<span style="left:35%"></span><span style="left:65%"></span></div>
-        <div class="bot-next">Volgende analyse om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · drempel ±30 · hefboom 5× (30) tot 10× (72+)</div>`;
+        <div class="bot-next">Volgende analyse om ${new Date(B.next || Date.now()).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })} · drempel ±30 · hefboom 3× (30+) · 5× (45+) · 7× (60+)</div>`;
       $b("bot-agents").innerHTML = Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">(${Math.round(W[k] * 100)}%)</span></span>
         <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
     } else $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`;
