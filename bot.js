@@ -50,7 +50,7 @@
       const pc = i ? bars[i - 1].c : b.c, tr = Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); atr = atr == null ? tr : (atr * 13 + tr) / 14;
       const sp = e20 / e50 - 1; Object.assign(b, { e20, e50, atr, sp, reg: sp > SWITCH.margin && b.c > e50 ? 1 : sp < -SWITCH.margin && b.c < e50 ? -1 : 0 });
     });
-    return { at: (t) => { const j = idx.get(Math.floor(t / P) * P); return j ? bars[j - 1] : null; } }; // laatst áfgesloten 12u-kaars
+    return { P, bars, at: (t) => { const j = idx.get(Math.floor(t / P) * P); return j ? bars[j - 1] : null; } }; // laatst áfgesloten 12u-kaars
   }
   const RG = { on: false, type: "bb", n: 20, k: 2, lo: 30, hi: 70, risk: 0.5, stop: 2, ttl: 24, lev: 3, lstop: 1, rr: 1.5, rel: 2, lttl: 72 };
   const W = { trend: 0.3, mom: 0.2, vol: 0.15, liq: 0.15, fund: 0.2 };
@@ -462,6 +462,7 @@
     const s = B.st, C = B.C;
     if (C.length < WARMUP + 20) return;
     const I = indicators(C);
+    B.sw = I.sw; B.ttKey = null;
     let first = C.findIndex((k) => k.t > s.lastTs);
     if (first < 0) return;
     if (!s.lastTs) { first = C.length - 1; logE(Date.now(), "Bot gestart met 1.000 USDT (papiergeld)"); }
@@ -564,6 +565,122 @@
     }
     return d.act === "WAIT" ? { c: "w", i: "⏸", t: "<b>Geen positie</b> — wacht op een signaal" } : { c: sideCls(d.act), i: "→", t: `Signaal <b>${d.act}</b>` };
   }
+  /* ------------------------------------------------------------ live tegels */
+  const cd = (ms) => { ms = Math.max(0, ms); const h = Math.floor(ms / 36e5), m = Math.floor(ms / 6e4) % 60, x = Math.floor(ms / 1e3) % 60;
+    return (h ? h + "u " : "") + String(m).padStart(h ? 2 : 1, "0") + "m " + String(x).padStart(2, "0") + "s"; };
+  const pct = (v, d = 2) => sg(v * 100, d) + "%";
+  // 12u-kaarsen + de lopende kaars met de live prijs (voorlopige EMA's en stand)
+  function swLive(p) {
+    const S = B.sw; if (!S || !S.bars.length) return null;
+    const now = Date.now(), cur = Math.floor(now / S.P) * S.P, last = S.bars[S.bars.length - 1];
+    const closed = last.t === cur ? S.bars.slice(0, -1) : S.bars, prev = closed[closed.length - 1]; if (!prev) return null;
+    const fb = last.t === cur ? { t: cur, o: last.o, h: last.h, l: last.l, c: last.c } : { t: cur, o: prev.c, h: prev.c, l: prev.c, c: prev.c };
+    if (p) {
+      if (!B.hl || B.hl.t !== cur) B.hl = { t: cur, h: p, l: p };
+      B.hl.h = Math.max(B.hl.h, p); B.hl.l = Math.min(B.hl.l, p);
+      fb.c = p; fb.h = Math.max(fb.h, B.hl.h); fb.l = Math.min(fb.l, B.hl.l);
+    }
+    fb.e20 = fb.c * 2 / 21 + prev.e20 * 19 / 21; fb.e50 = fb.c * 2 / 51 + prev.e50 * 49 / 51; fb.sp = fb.e20 / fb.e50 - 1;
+    fb.reg = fb.sp > SWITCH.margin && fb.c > fb.e50 ? 1 : fb.sp < -SWITCH.margin && fb.c < fb.e50 ? -1 : 0;
+    return { closed, prev, fb, end: cur + S.P, P: S.P };
+  }
+  const regTxt = (r) => (r > 0 ? "LONG" : r < 0 ? "SHORT" : "WAIT");
+  const spPos = (sp) => 50 + Math.max(-3, Math.min(3, sp * 100)) / 6 * 100; // −3% … +3% op de meter
+  function candle(b, i, sc, cls) {
+    const x = sc.X(i), w = sc.dx * 0.62, up = b.c >= b.o, y1 = sc.Y(Math.max(b.o, b.c)), y2 = sc.Y(Math.min(b.o, b.c));
+    return `<g class="${cls || (up ? "cu" : "cd")}"><line x1="${x}" x2="${x}" y1="${sc.Y(b.h)}" y2="${sc.Y(b.l)}"/><rect x="${x - w / 2}" y="${y1}" width="${w}" height="${Math.max(1, y2 - y1)}" rx="1"/></g>`;
+  }
+  function trendTile(L, d) {
+    const N = 34, cl = L.closed.slice(-N), n = cl.length + 1, W = 320, H = 122, top = 6, bot = 104;
+    let lo = Infinity, hi = -Infinity;
+    for (const b of [...cl, L.fb]) { lo = Math.min(lo, b.l, b.e20, b.e50); hi = Math.max(hi, b.h, b.e20, b.e50); }
+    const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+    const dx = W / n, sc = { lo, hi, dx, n, W, H, X: (i) => +(i * dx + dx / 2).toFixed(1), Y: (v) => +(top + ((hi - v) / (hi - lo)) * (bot - top)).toFixed(1) };
+    B.ttSc = sc;
+    const line = (k) => cl.map((b, i) => `${sc.X(i)},${sc.Y(b[k])}`).join(" ");
+    const rib = cl.map((b, i) => `<rect class="rg${b.reg}" x="${(i * dx).toFixed(1)}" y="${H - 9}" width="${(dx - 1).toFixed(1)}" height="5" rx="1"/>`).join("");
+    const st = regTxt(d.reg), c = sideCls(st);
+    const mp = d.sp != null ? spPos(d.sp) : 50;
+    return `<div class="tile-h"><span class="tnum">1</span><div><b>Richting</b><div class="s">12u-trendfilter · EMA20 vs EMA50</div></div>
+        <span class="tstate ${c}"><i class="ldot"></i>${st}</span></div>
+      <div class="ttc"><svg viewBox="0 0 ${W} ${H}" class="ttsvg" aria-label="12-uurskaarsen met EMA20 en EMA50">
+        <polyline class="e50" points="${line("e50")}"/><polyline class="e20" points="${line("e20")}"/>
+        ${cl.map((b, i) => candle(b, i, sc)).join("")}<g id="tt-live"></g>${rib}<rect id="tt-rl" y="${H - 9}" height="5" rx="1"/></svg>
+        <i class="ttdot" id="tt-dot"></i></div>
+      <div class="ttlg"><span><i class="e20"></i>EMA20</span><span><i class="e50"></i>EMA50</span><span><i class="rb"></i>stand per kaars</span><span class="ttlv">gestippeld = lopende kaars</span></div>
+      <div class="tmeter"><div class="tm-z"><span>SHORT</span><span>WAIT</span><span>LONG</span></div>
+        <div class="tm-bar"><i class="tm-c" style="left:${mp}%"><em style="${mp < 12 ? "left:-2px;transform:none" : mp > 88 ? "left:auto;right:-2px;transform:none" : ""}">${d.sp != null ? (Math.abs(d.sp) > 0.03 ? (d.sp < 0 ? "◂ " : "") + pct(d.sp, 1) + (d.sp > 0 ? " ▸" : "") : pct(d.sp, 1)) : "–"}</em></i><i class="tm-l" id="tt-ml"></i></div>
+        <div class="tm-t"><span>−3%</span><span style="left:33.33%">−1%</span><span style="left:50%">0</span><span style="left:66.67%">+1%</span><span>+3%</span></div></div>
+      <div class="s">Afstand EMA20 tot EMA50 bij het laatste slot: <b class="${d.reg > 0 ? "up" : d.reg < 0 ? "down" : ""}">${d.sp != null ? pct(d.sp, 2) : "–"}</b> → <b>${st}</b>. Boven +1%: LONG, onder −1%: SHORT.</div>
+      <div class="tlive"><div class="tl-r"><span>Lopende kaars sluit over <b id="tt-cd">…</b></span><span id="tt-pv"></span></div><div class="tl-p"><i id="tt-pg"></i></div></div>`;
+  }
+  function trendLive(L) {
+    const sc = B.ttSc, g = $b("tt-live"); if (!sc || !g) return;
+    const f = L.fb, i = sc.n - 1, last = L.closed[L.closed.length - 1];
+    if (f.h > sc.hi || f.l < sc.lo) { B.ttKey = null; return; } // buiten beeld → volledig opnieuw tekenen
+    g.innerHTML = candle(f, i, sc, "cl " + (f.c >= f.o ? "cu" : "cd")) +
+      `<line class="e20 dsh" x1="${sc.X(i - 1)}" y1="${sc.Y(last.e20)}" x2="${sc.X(i)}" y2="${sc.Y(f.e20)}"/><line class="e50 dsh" x1="${sc.X(i - 1)}" y1="${sc.Y(last.e50)}" x2="${sc.X(i)}" y2="${sc.Y(f.e50)}"/>`;
+    const rl = $b("tt-rl"); rl.setAttribute("x", (i * sc.dx).toFixed(1)); rl.setAttribute("width", (sc.dx - 1).toFixed(1)); rl.setAttribute("class", "rgl rg" + f.reg);
+    const dot = $b("tt-dot"); dot.style.left = (sc.X(i) / sc.W) * 100 + "%"; dot.style.top = (sc.Y(f.c) / sc.H) * 100 + "%"; dot.className = "ttdot " + (f.c >= f.o ? "u" : "d");
+    $b("tt-ml").style.left = spPos(f.sp) + "%";
+    const left = L.end - Date.now();
+    $b("tt-cd").textContent = cd(left);
+    $b("tt-pg").style.width = (100 - (left / L.P) * 100).toFixed(2) + "%";
+    $b("tt-pv").innerHTML = `Nu: ${pct(f.sp, 2)} → <b class="${f.reg > 0 ? "up" : f.reg < 0 ? "down" : ""}">${regTxt(f.reg)}</b>`;
+  }
+  // netwerk: 5 subagenten sturen datapulsen naar de hoofdagent
+  const NODES = [["mom", 42, 150], ["vol", 80, 74], ["trend", 170, 42], ["liq", 260, 74], ["fund", 298, 150]];
+  const SHORTN = { trend: "Trend", mom: "Momentum", vol: "Volume", liq: "Liquidatie", fund: "Funding/OI" };
+  const HUB = [170, 150];
+  function netTile(d, pos) {
+    const sgn = (v) => (v >= 10 ? "p" : v <= -10 ? "n" : "z");
+    const edges = NODES.map(([k, x, y]) => {
+      const v = d.ag[k].s, c = sgn(v), path = `M${x} ${y} L${HUB[0]} ${HUB[1]}`, a = Math.abs(v), dur = (3.4 - Math.min(a, 100) / 100 * 2.2).toFixed(2);
+      const np = c === "z" ? 1 : a >= 60 ? 4 : a >= 30 ? 3 : 2, r = (2.2 + W[k] * 7).toFixed(1);
+      const pulses = Array.from({ length: np }, (_, j) => `<circle class="pl ${c}" r="${r}"><animateMotion dur="${dur}s" begin="-${(dur * j / np).toFixed(2)}s" repeatCount="indefinite" path="${path}"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.15;.8;1" dur="${dur}s" begin="-${(dur * j / np).toFixed(2)}s" repeatCount="indefinite"/></circle>`).join("");
+      const mee = d.reg && Math.sign(v) === d.reg && a >= 10, tegen = d.reg && Math.sign(v) === -d.reg && a >= 10;
+      return `<path class="ed ${c}${tegen ? " tg" : ""}" d="${path}" style="stroke-width:${(1 + W[k] * 6).toFixed(1)}"/>${pulses}`;
+    }).join("");
+    const nodes = NODES.map(([k, x, y]) => { const v = d.ag[k].s, c = sgn(v);
+      return `<g class="nn ${c}${B.nSel === k ? " sel" : ""}" data-k="${k}" tabindex="0" role="button" aria-label="${NAMES[k]} ${v}"><circle cx="${x}" cy="${y}" r="24"/>
+        <text x="${x}" y="${y + 5}" class="nv">${v > 0 ? "+" : ""}${v}</text><text x="${x}" y="${y + 38}" class="nl">${SHORTN[k]}</text><text x="${x}" y="${y + 50}" class="nw">${Math.round(W[k] * 100)}%</text></g>`; }).join("");
+    const cmp = d.comp, hc = sgn(cmp), C = 2 * Math.PI * 47, arc = (Math.min(Math.abs(cmp), 100) / 100) * C;
+    const ok = !!(d.reg && d.enter), out = pos ? { c: sideCls(pos.side), t: `${pos.side} loopt` } : !d.reg ? { c: "w", t: "geen trade (WAIT)" }
+      : ok ? { c: sideCls(d.act), t: `✓ ${d.act} bevestigd` } : { c: "x", t: `✗ nog geen ${d.act}` };
+    const flow = out.c === "l" || out.c === "s";
+    const outPulse = flow ? [0, 1].map((j) => `<circle class="pl ${out.c === "l" ? "p" : "n"}" r="3.5"><animateMotion dur="1.4s" begin="-${j * 0.7}s" repeatCount="indefinite" path="M170 197 L170 226"/></circle>`).join("") : "";
+    return `<div class="tile-h"><span class="tnum">2</span><div><b>Bevestiging</b><div class="s">Hoofdagent + 5 subagents · elk uur nieuwe data</div></div>
+        <span class="tstate ${ok || pos ? sideCls(pos ? pos.side : d.act) : "w"}"><i class="ldot"></i>${pos ? "in trade" : !d.reg ? "n.v.t." : ok ? "akkoord" : "wacht"}</span></div>
+      <svg viewBox="0 0 340 262" class="ntsvg" id="bot-net">
+        <defs><radialGradient id="hubg"><stop offset="0" class="hg0"/><stop offset="1" class="hg1"/></radialGradient></defs>
+        ${edges}
+        <path class="ed ${flow ? (out.c === "l" ? "p" : "n") : "z"}" d="M170 197 L170 226" style="stroke-width:2"/>${outPulse}
+        <circle class="hubglow ${hc}" cx="170" cy="150" r="58"/>
+        <circle class="hubbg" cx="170" cy="150" r="44"/>
+        <circle class="hubtrack" cx="170" cy="150" r="47"/>
+        <circle class="hubarc ${hc}" cx="170" cy="150" r="47" stroke-dasharray="${arc.toFixed(1)} ${C.toFixed(1)}" transform="${cmp < 0 ? "translate(340 0) scale(-1 1) " : ""}rotate(-90 170 150)"/>
+        <text x="170" y="134" class="hk">HOOFDAGENT</text><text x="170" y="160" class="hv ${hc}">${cmp > 0 ? "+" : ""}${cmp}</text>
+        <text x="170" y="176" class="hs">${d.reg ? `${d.nDir}/5 richting ${d.act}` : "totaalscore"}</text>
+        ${nodes}
+        <g class="nout ${out.c}"><rect x="96" y="227" width="148" height="28" rx="14"/><text x="170" y="245.5">${out.t}</text></g>
+      </svg>
+      <div class="nsel" id="bot-nsel"></div>
+      <div class="s">${d.reg ? `Nodig om ${d.act} te openen: totaalscore ${d.reg > 0 ? "0 of hoger" : "0 of lager"}. ` : ""}Groene pulsen = koopdruk, rode = verkoopdruk; hoe sneller en voller, hoe sterker het signaal. Tik op een agent voor de details.</div>
+      <div class="tlive"><div class="tl-r"><span>Analyse ${tm(d.t)} · volgende over <b id="nt-cd">…</b></span></div><div class="tl-p"><i id="nt-pg"></i></div></div>`;
+  }
+  function netSel(d) {
+    const el = $b("bot-nsel"); if (!el) return;
+    document.querySelectorAll("#bot-net .nn").forEach((g) => g.classList.toggle("sel", g.dataset.k === B.nSel));
+    const a = B.nSel && d && d.ag[B.nSel];
+    el.innerHTML = a ? `<div class="bag"><div class="bag-h"><span>${NAMES[B.nSel]} <span class="muted">weegt ${Math.round(W[B.nSel] * 100)}%</span></span><b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>` : "";
+  }
+  function tilesLive(p) {
+    const L = $b("bot-tt") && swLive(p);
+    if (L) { if (B.ttKey !== `${L.closed.length}|${L.prev.t}`) return render(true); trendLive(L); }
+    const ncd = $b("nt-cd");
+    if (ncd && B.next) { const left = B.next - Date.now(); ncd.textContent = cd(left); $b("nt-pg").style.width = Math.max(0, Math.min(100, 100 - (left / TFMS) * 100)).toFixed(2) + "%"; }
+  }
   function render(full) {
     if (!$b("bot") || !B.st) return;
     const s = B.st, p = B.price || (B.live && B.live.p) || (B.C.length ? B.C[B.C.length - 1].c : null), e = equity(p), st = stats();
@@ -596,7 +713,7 @@
       $b("bot-pos").innerHTML = `<div class="bpos ${o.side === "LONG" ? "long" : "short"}"><div class="bpos-h"><b>⏳ Limietorder ${o.side} ${o.lev}×</b>
         <span class="muted">vervalt ${hm(o.exp)}</span></div><div class="bpos-g"><div>Limiet <b>${fp(o.lim)}</b></div><div>Nu <b>${fp(p)}</b> (${sg((o.lim / p - 1) * 100)}%)</div></div></div>`;
     } else $b("bot-pos").innerHTML = "";
-    if (!full) return;
+    if (!full) return tilesLive(p);
     $b("bot-kpis").innerHTML = [
       ["Trades", String(st.n)],
       ["Winrate", st.n ? Math.round(st.wr) + "%" : "–"],
@@ -604,30 +721,26 @@
       ["Winst/verlies", st.pf == null ? "–" : st.pf === Infinity ? "∞" : st.pf.toFixed(2).replace(".", ","), st.pf != null && st.pf < 1 ? "down" : ""],
     ].map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
     if (d && d.mode === "hold") {
-      const agOk = d.reg && d.enter, need = d.reg > 0 ? "0 of hoger" : d.reg < 0 ? "0 of lager" : "–";
-      const res = pos ? { c: sideCls(pos.side), t: `Positie ${pos.side} loopt`, s: "De agents tellen alleen voor de instap" }
-        : !d.reg ? { c: "w", t: "Geen trade", s: "Schakelaar op WAIT" }
-        : agOk ? { c: sideCls(d.act), t: `${d.act} openen`, s: "Richting én agents akkoord" }
-        : { c: "w", t: "Wachten", s: "De agents bevestigen de richting nog niet; elk uur opnieuw bekeken" };
-      $b("bot-main").innerHTML = `<div class="bstep"><span class="bnum">1</span><div class="bstep-b">
-          <div class="bstep-h"><b>Richting</b><span class="muted">12u-schakelaar</span></div>
-          <div class="bswitch">${["LONG", "WAIT", "SHORT"].map((x) => `<span class="${x === d.act ? "on " + sideCls(x) : ""}">${x}</span>`).join("")}</div>
-          <div class="s">EMA20 ligt <b class="${d.reg > 0 ? "up" : d.reg < 0 ? "down" : ""}">${d.sp != null ? sg(d.sp * 100, 1) + "%" : "–"}</b> ${d.sp != null && d.sp < 0 ? "onder" : "boven"} de EMA50 · LONG vanaf +1%, SHORT vanaf −1%</div></div></div>
-        <div class="bstep"><span class="bnum">2</span><div class="bstep-b">
-          <div class="bstep-h"><b>Agents akkoord?</b><span class="bchk ${!d.reg || pos ? "w" : agOk ? "ok" : "no"}">${!d.reg || pos ? "n.v.t." : agOk ? "✓ ja" : "✗ nee"}</span></div>
-          <div class="bgauge">${bar(d.comp)}<em style="left:${50 + d.comp / 2}%">${d.comp > 0 ? "+" : ""}${d.comp}</em></div>
-          <div class="s">Totaalscore van de 5 agents · nodig voor ${d.reg ? "een nieuwe " + d.act : "een trade"}: ${need}${pos ? " · telt pas weer bij de volgende instap" : ""}</div></div></div>
-        <div class="bres ${res.c}"><span>=</span><div><b>${res.t}</b><div class="s">${res.s}</div></div></div>
-        <div class="bot-next">Volgende controle ${tm(B.next || Date.now())} · de schakelaar kan alleen om ${swHours()} wisselen</div>`;
-      $b("bot-agsum").innerHTML = `<span>5 agents</span>${Object.keys(W).map((k) => { const v = d.ag[k].s; return `<i class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${NAMES[k].split("-")[0].split("/")[0]} ${v > 0 ? "+" : ""}${v}</i>`; }).join("")}`;
+      const main = $b("bot-main");
+      if (!$b("bot-tt")) { main.innerHTML = `<div class="tile" id="bot-tt"></div><div class="tile" id="bot-nt"></div>`; B.ttKey = B.ntKey = null; }
+      const L = swLive(p);
+      if (L && B.ttKey !== `${L.closed.length}|${L.prev.t}`) { B.ttKey = `${L.closed.length}|${L.prev.t}`; $b("bot-tt").innerHTML = trendTile(L, d); }
+      else if (!L) { B.ttKey = null; $b("bot-tt").innerHTML = `<div class="muted">12u-kaarsen worden geladen…</div>`; }
+      const nk = JSON.stringify([d.t, d.comp, d.enter, d.reg, pos && pos.side, Object.values(d.ag).map((a) => a.s)]);
+      if (B.ntKey !== nk) {
+        B.ntKey = nk; $b("bot-nt").innerHTML = netTile(d, pos);
+        const svg = $b("bot-net"); if (svg && matchMedia("(prefers-reduced-motion: reduce)").matches) svg.pauseAnimations();
+      }
+      netSel(d);
+      $b("bot-agsum").innerHTML = `<span>Alle redenen per agent</span>`;
     } else if (d) {
       const col = d.act === "LONG" ? "var(--pos)" : d.act === "SHORT" ? "var(--neg)" : "var(--muted)";
       $b("bot-main").innerHTML = `<div class="bmain"><div><div class="k">Hoofdagent · analyse ${hm(d.t)}</div><div class="bact" style="color:${col}">${ACT_TXT[d.act]}</div>
         <div class="s">${d.why}</div></div><div class="bscore"><div class="k">Totaalscore</div><div class="v" style="color:${col}">${d.comp > 0 ? "+" : ""}${d.comp}</div></div></div>
         <div class="bgauge">${bar(d.comp)}</div>
         <div class="bot-next">Volgende analyse om ${tm(B.next || Date.now())}</div>`;
-      $b("bot-agsum").innerHTML = `<span>5 agents · totaal ${d.comp > 0 ? "+" : ""}${d.comp}</span>`;
-    } else $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`;
+      $b("bot-agsum").innerHTML = `<span>5 agents · totaal ${d.comp > 0 ? "+" : ""}${d.comp}</span>`; B.ttKey = B.ntKey = null;
+    } else { $b("bot-main").innerHTML = `<div class="muted">${B.err || "Eerste analyse wordt geladen…"}</div>`; B.ttKey = B.ntKey = null; }
     if (d) $b("bot-agents").innerHTML = Object.keys(W).map((k) => { const a = d.ag[k]; return `<div class="bag"><div class="bag-h"><span>${NAMES[k]} <span class="muted">weegt ${Math.round(W[k] * 100)}%</span></span>
         <b class="${a.s > 0 ? "up" : a.s < 0 ? "down" : ""}">${a.s > 0 ? "+" : ""}${a.s}</b></div>${bar(a.s)}<div class="bag-r">${a.r.join(" · ")}</div></div>`; }).join("");
     $b("bot-trades").innerHTML = s.trades.length ? s.trades.slice(0, 12).map((t) =>
@@ -637,6 +750,7 @@
     $b("bot-log").innerHTML = s.log.slice(0, 12).map((l) => `<div><span class="muted">${hm(l.t)}</span> ${l.msg}</div>`).join("");
     $b("bot-pause").textContent = s.paused ? "▶ Hervatten" : "⏸ Pauze";
     drawEq();
+    tilesLive(p);
   }
   function drawEq() {
     if (!window.Chart || !$b("bot-eq")) return;
@@ -656,6 +770,9 @@
     });
   }
   function wireUI() {
+    const pick = (e) => { const g = e.target.closest && e.target.closest("#bot-net .nn"); if (!g) return; B.nSel = B.nSel === g.dataset.k ? null : g.dataset.k; netSel(B.st.lastDec); };
+    $b("bot-main").addEventListener("click", pick);
+    $b("bot-main").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("#bot-net .nn")) { e.preventDefault(); pick(e); } });
     $b("bot-pause").addEventListener("click", () => { B.st.paused = !B.st.paused; logE(Date.now(), B.st.paused ? "Gepauzeerd: geen nieuwe trades" : "Hervat"); save(); render(true); });
     $b("bot-reset").addEventListener("click", () => {
       if (!confirm("Bot resetten naar 1.000 USDT? Alle trades en de open positie worden gewist.")) return;
