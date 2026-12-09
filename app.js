@@ -90,6 +90,7 @@ function renderNow() {
   renderIndicators();
   renderFromTopInfo();
   renderFng();
+  renderRsi();
 }
 
 function setChg(v, label) {
@@ -447,6 +448,7 @@ function buildWeekly() {
   });
   renderWkStats();
   if (!S.wkPicked) showWk(last);
+  renderRsi();
 }
 
 function wkPick(e, chart) {
@@ -725,7 +727,7 @@ function renderFng() {
   ];
   $("#fng-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
   $("#fng-table").innerHTML = `<thead><tr><th>Moment</th><th>Datum</th><th>Prijs</th><th>F&amp;G</th></tr></thead><tbody>` +
-    [...M].reverse().map((m) => `<tr><td>${m.t === "top" ? (m.big ? "▲ Cyclustop" : "▲ Tussentop") : m.prov ? "▼ Laagste (voorl.)" : "▼ Cyclusbodem"}</td>
+    [...M].reverse().filter((m) => m.big || m.date >= "2020").map((m) => `<tr><td>${m.t === "top" ? (m.big ? "▲ Cyclustop" : "▲ Tussentop") : m.prov ? "▼ Laagste (voorl.)" : "▼ Cyclusbodem"}</td>
       <td>${dt(m.date)}</td><td>${usdK(m.price)}</td><td>${fngPill(m.v)}${m.ext != null && m.ext !== m.v ? ` <span class="muted">${m.t === "top" ? "↑" : "↓"}${m.ext}</span>` : ""}</td></tr>`).join("") +
     `<tr class="cur"><td>● Nu</td><td>${dt(S.summary.last_date)}</td><td>${usdK(S.summary.now.price)}</td><td>${fngPill(last)}</td></tr></tbody>`;
 }
@@ -764,6 +766,88 @@ function buildFngChart() {
 }
 async function syncFng() {
   try { const j = await (await fetch("https://api.alternative.me/fng/?limit=1", { cache: "no-store" })).json(); S.fngLive = +j.data[0].value; renderFng(); } catch (e) {}
+}
+
+/* ---------------------------------------------------------------- WEKELIJKSE RSI */
+function rsiSeries(W, n = 14) {
+  const out = new Array(W.length).fill(null); let g = 0, l = 0;
+  const val = () => (l === 0 ? 100 : 100 - 100 / (1 + g / l));
+  for (let i = 1; i < W.length; i++) {
+    const ch = W[i].c - W[i - 1].c, up = Math.max(ch, 0), dn = Math.max(-ch, 0);
+    if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; out[i] = val(); } }
+    else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; out[i] = val(); }
+  }
+  return out;
+}
+const rsiLabel = (v) => (v >= 70 ? "overgekocht" : v <= 30 ? "oververkocht" : v >= 55 ? "sterk" : v <= 45 ? "zwak" : "neutraal");
+const rsiColor = (v) => (v <= 30 ? "#dc2626" : v < 45 ? "#f97316" : v <= 55 ? "#94a3b8" : v < 70 ? "#65a30d" : "#16a34a");
+const rsiPill = (v) => (v == null ? "–" : `<span class="fngpill" style="background:${rsiColor(v)}">${Math.round(v)}</span>`);
+function rsiMoments(W, R) {
+  const s = S.summary, out = [];
+  const wi = (iso) => { const d = Math.round(ms(iso) / DAY), ws = d - ((d + 3) % 7); return W.findIndex((w) => w.ws === ws); };
+  for (const a of s.aths) if ((a.kind === "cycle" || a.kind === "secondary") && a.date >= "2011") out.push({ t: "top", big: a.kind === "cycle", date: a.date, price: a.price, i: wi(a.date) });
+  for (const b of s.cycle_bottoms) out.push({ t: "bot", big: true, date: b.date, price: b.price, prov: !b.confirmed, i: wi(b.date) });
+  for (const m of out) {
+    m.v = m.i >= 0 ? R[m.i] : null;
+    const win = []; for (let k = -4; k <= 4; k++) { const v = R[m.i + k]; if (m.i >= 0 && v != null) win.push(v); }
+    m.ext = win.length ? (m.t === "top" ? Math.max(...win) : Math.min(...win)) : null;
+  }
+  return out.filter((m) => m.v != null).sort((a, b) => a.date.localeCompare(b.date));
+}
+function renderRsi() {
+  const W = S.weeks; if (!W) return;
+  const R = rsiSeries(W), last = R[R.length - 1], M = rsiMoments(W, R);
+  S.rsi = { R, M };
+  const ct = M.filter((m) => m.t === "top" && m.big), cb = M.filter((m) => m.t === "bot" && !m.prov);
+  const rng = (arr) => (arr.length ? `${Math.round(Math.min(...arr.map((m) => m.ext)))}–${Math.round(Math.max(...arr.map((m) => m.ext)))}` : "–");
+  let lo = null; R.forEach((v, i) => { if (v != null && (lo == null || v < R[lo])) lo = i; });
+  let under = 0; for (let i = R.length - 1; i >= 0 && R[i] != null && R[i] <= 30; i--) under++;
+  const prev = R[R.length - 2];
+  const items = [
+    ["Nu (lopende week)", n1(last), `${rsiLabel(last)} · vorige week ${n1(prev)}${under > 1 ? ` · ${under} weken onder 30` : ""}`, last <= 45 ? "down" : last >= 55 ? "up" : "mid"],
+    ["Piek rond cyclustoppen", rng(ct), ct.map((m) => m.date.slice(0, 4) + " " + Math.round(m.ext)).join(" · "), "up"],
+    ["Dal rond cyclusbodems", rng(cb), cb.map((m) => m.date.slice(0, 4) + " " + Math.round(m.ext)).join(" · "), "down"],
+    ["Laagste ooit", lo != null ? n1(R[lo]) : "–", lo != null ? "week van " + dt(wkDate(W[lo])) : "", ""],
+  ];
+  $("#rsi-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
+  $("#rsi-table").innerHTML = `<thead><tr><th>Moment</th><th>Datum</th><th>Prijs</th><th>RSI</th></tr></thead><tbody>` +
+    [...M].reverse().filter((m) => m.big || m.date >= "2020").map((m) => `<tr><td>${m.t === "top" ? (m.big ? "▲ Cyclustop" : "▲ Tussentop") : m.prov ? "▼ Laagste (voorl.)" : "▼ Cyclusbodem"}</td>
+      <td>${dt(m.date)}</td><td>${usdK(m.price)}</td><td>${rsiPill(m.v)}${m.ext != null && Math.round(m.ext) !== Math.round(m.v) ? ` <span class="muted">${m.t === "top" ? "↑" : "↓"}${Math.round(m.ext)}</span>` : ""}</td></tr>`).join("") +
+    `<tr class="cur"><td>● Nu</td><td>${dt(S.summary.last_date)}</td><td>${usdK(W[W.length - 1].c)}</td><td>${rsiPill(last)}</td></tr></tbody>`;
+}
+function buildRsiChart() {
+  if (!S.weeks) return;
+  renderRsi();
+  const W = S.weeks, { R, M } = S.rsi;
+  const C = { muted: css("--muted"), line: css("--line"), accent: css("--accent"), ath: css("--ath"), atl: css("--atl"), card: css("--card") };
+  const X = (i) => (W[i].ws + 3.5) * DAY;
+  const line = R.map((v, i) => (v == null ? null : { x: X(i), y: v })).filter(Boolean);
+  const pts = M.map((m) => ({ x: X(m.i), y: m.v, m }));
+  S.charts.rsi?.destroy();
+  S.charts.rsi = new Chart($("#rsichart"), {
+    data: { datasets: [
+      { type: "line", label: "RSI", data: line, parsing: false, borderColor: C.accent, borderWidth: 1.3, pointRadius: 0, order: 2 },
+      { type: "line", label: "Prijs", data: W.map((w, i) => ({ x: X(i), y: w.c })).filter((p) => p.x >= line[0].x), parsing: false, borderColor: C.muted, borderWidth: 1, pointRadius: 0, yAxisID: "y1", order: 3 },
+      { type: "scatter", label: "momenten", data: pts, parsing: false, pointStyle: "triangle", rotation: pts.map((p) => (p.m.t === "top" ? 0 : 180)),
+        pointRadius: pts.map((p) => (p.m.big ? 7 : 4.5)), backgroundColor: pts.map((p) => (p.m.t === "top" ? C.ath : C.atl)), borderColor: C.card, borderWidth: 1.5, order: 0 },
+    ] },
+    options: {
+      animation: false, maintainAspectRatio: false, events: ["click", "mousemove", "mouseout"],
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", min: line[0].x, max: line[line.length - 1].x + 60 * DAY, afterBuildTicks: yearTicks, ticks: { callback: xTickLabel, color: C.muted, maxRotation: 0, font: { size: 10 } }, grid: { color: C.line } },
+        y: { type: "linear", min: 10, max: 100, position: "right", afterBuildTicks: (a) => { a.ticks = [10, 30, 50, 70, 90].map((value) => ({ value })); }, ticks: { color: C.muted, font: { size: 10 } }, grid: { color: C.line } },
+        y1: { type: "logarithmic", position: "left", grid: { display: false }, afterBuildTicks: logTicks, ticks: { color: C.muted, font: { size: 9 }, callback: tickLabel } },
+      },
+      plugins: { legend: { display: false },
+        annotation: { annotations: {
+          lo: { type: "box", yMin: 0, yMax: 30, backgroundColor: "rgba(239,68,68,.12)", borderWidth: 0, drawTime: "beforeDatasetsDraw" },
+          hi: { type: "box", yMin: 70, yMax: 100, backgroundColor: "rgba(34,197,94,.12)", borderWidth: 0, drawTime: "beforeDatasetsDraw" },
+          mid: { type: "line", yMin: 50, yMax: 50, borderColor: C.muted, borderWidth: 1, borderDash: [3, 3], drawTime: "beforeDatasetsDraw" } } },
+        tooltip: { displayColors: false, callbacks: { title: (it) => "Week van " + dt(new Date(it[0].parsed.x - 3.5 * DAY).toISOString().slice(0, 10)),
+          label: (it) => it.datasetIndex === 1 ? "Slot " + usd(it.parsed.y) : it.datasetIndex === 2 ? `${it.raw.m.t === "top" ? "Top" : "Bodem"} ${usdK(it.raw.m.price)} · RSI ${n1(it.parsed.y)}` : `RSI ${n1(it.parsed.y)} · ${rsiLabel(it.parsed.y)}` } } },
+    },
+  });
 }
 
 /* ---------------------------------------------------------------- GRAFIEK */
@@ -1035,7 +1119,7 @@ function renderLog() {
 function showTab(t) {
   document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + t));
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); } // pas bouwen als de tab zichtbaar is
+  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); buildRsiChart(); } // pas bouwen als de tab zichtbaar is
   if (t === "halvings" && !S.charts.overlay) buildOverlay();
   try { localStorage.setItem("btc-tab", t); } catch (e) {}
   window.scrollTo(0, 0);
@@ -1071,7 +1155,7 @@ function wire() {
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); } if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildFngChart(); buildRsiChart(); } if (S.charts.overlay) buildOverlay();
   });
 }
 
