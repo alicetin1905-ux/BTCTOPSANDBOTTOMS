@@ -27,7 +27,7 @@
   const NAMES = { trend: "Trend-agent", mom: "Momentum-agent", vol: "Volume-agent", liq: "Liquidatie-agent", fund: "Funding/OI-agent" };
   const API = "https://api.bybit.com/v5/market/";
   const clip = (v, a = 100) => Math.max(-a, Math.min(a, v));
-  const B = { st: null, C: [], oi: new Map(), daily: new Map(), fund: [], liqLive: [], live: null, busy: false, err: null, timer: null };
+  const B = { st: null, C: [], oi: new Map(), daily: new Map(), fund: [], fundV: {}, liqLive: [], live: null, busy: false, err: null, timer: null };
   const $b = (id) => document.getElementById(id);
   const nfU = new Intl.NumberFormat("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const usdt = (v) => nfU.format(v) + " USDT";
@@ -75,6 +75,26 @@
     if (m.size > 60) B.daily = m;
   }
   const dailyAt = (t) => B.daily.get(Math.floor(t / 864e5) * 864e5 - 864e5); // laatst afgesloten dag
+  // Funding op andere contracten: de bot kiest per trade het contract met de goedkoopste funding voor zijn kant
+  const VENUES = { bybit: "Bybit USDT", usdc: "Bybit USDC", binance: "Binance" };
+  async function fetchFundV() {
+    const srt = (A) => A.sort((a, b) => a[0] - b[0]);
+    const [u, b] = await Promise.all([
+      getJ(`${API}funding/history?category=linear&symbol=BTCPERP&limit=200`).then((j) => srt(j.result.list.map((x) => [+x.fundingRateTimestamp, +x.fundingRate]))).catch(() => null),
+      getJ("https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=200").then((L) => srt(L.map((x) => [Math.floor(+x.fundingTime / 1000) * 1000, +x.fundingRate]))).catch(() => null)]);
+    if (u && u.length) B.fundV.usdc = u; if (b && b.length) B.fundV.binance = b;
+  }
+  // laatst afgerekende funding van een contract op tijdstip t (null als onbekend of ouder dan 9 u)
+  function fundAtV(v, t) {
+    const A = v === "bybit" ? B.fund : B.fundV[v]; if (!A || !A.length) return null;
+    let f = null, ft = 0; for (const [ts, x] of A) { if (ts <= t) { f = x; ft = ts; } else break; }
+    return f != null && t - ft <= 9 * 3600e3 ? f : null;
+  }
+  function pickVenue(side, t) {
+    let best = "bybit", bc = Infinity, r0 = null;
+    for (const v of Object.keys(VENUES)) { const r = fundAtV(v, t); if (r == null) continue; const c = side === "LONG" ? r : -r; if (c < bc - 1e-12) { bc = c; best = v; r0 = r; } }
+    return { v: best, r: r0 };
+  }
   async function fetchFunding() {
     const j = await getJ(`${API}funding/history?category=linear&symbol=BTCUSDT&limit=200`);
     B.fund = j.result.list.map((x) => [+x.fundingRateTimestamp, +x.fundingRate]).sort((a, b) => a[0] - b[0]);
@@ -270,8 +290,9 @@
     s.bal -= fee;
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,
       tp1: e + dir * 1.5 * dist, tp2: e + dir * 3 * dist, tp1Hit: false, tp2Hit: false, trail: false, best: e, atr: d.atr,
-      t: d.t, score: d.comp, pnl: -fee, fund: 0, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
-    logE(d.t, `${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
+      t: d.t, score: d.comp, pnl: -fee, fund: 0, venue: pickVenue(d.act, t).v, liq: e * (1 - dir * (1 / d.lev - MM)), limit: maker };
+    const pv = pickVenue(d.act, t);
+    logE(d.t, `${d.act} ${maker ? "limietorder gevuld" : "geopend"} @ ${fp(e)} · funding via ${VENUES[pv.v]}${pv.r != null ? ` (${sg(pv.r * 100, 4)}%)` : ""} · ${d.lev}× · ${(qty).toFixed(4).replace(".", ",")} BTC · stop ${fp(s.pos.sl)} · score ${d.comp}`);
   }
   function closePart(frac, price, t, reason, maker) {
     const s = B.st, pos = s.pos, dir = pos.side === "LONG" ? 1 : -1;
@@ -283,7 +304,7 @@
   function finish(t, reason, price) {
     const s = B.st, pos = s.pos, R = pos.pnl / (pos.R * pos.q0);
     const how = [pos.tp1Hit && "TP1", pos.tp2Hit && "TP2", reason].filter(Boolean).join(" + ");
-    s.trades.unshift({ side: pos.side, entry: pos.entry, exit: price, lev: pos.lev, t0: pos.t, t1: t, pnl: pos.pnl, R, how, score: pos.score });
+    s.trades.unshift({ side: pos.side, entry: pos.entry, exit: price, lev: pos.lev, t0: pos.t, t1: t, pnl: pos.pnl, R, how, score: pos.score, venue: pos.venue, fund: pos.fund });
     s.trades = s.trades.slice(0, 200);
     if (pos.pnl < 0) s.cool = { side: pos.side, until: t + 2 * TFMS }; // even niet opnieuw dezelfde kant op na verlies
     s.pos = null;
@@ -313,7 +334,7 @@
   function payFunding(k) {
     const s = B.st, pos = s.pos;
     if (!pos || k.t % (8 * 3600e3) !== 0) return;
-    const f = fundAt(k.t); if (f == null) return;
+    const f = fundAtV(pos.venue || "bybit", k.t); if (f == null) return;
     const amt = (pos.side === "LONG" ? -1 : 1) * pos.qty * k.o * f;
     s.bal += amt; pos.pnl += amt; pos.fund += amt;
   }
@@ -364,7 +385,7 @@
     if (B.busy) return; B.busy = true;
     try {
       const now = Date.now(), from = (B.st.lastTs || now) - (WARMUP + 120) * TFMS;
-      const [C] = await Promise.all([fetchKlines(from), fetchOI(from), fetchDaily().catch(() => {}), fetchFunding().catch(() => {}), fetchTicker().catch(() => {})]);
+      const [C] = await Promise.all([fetchKlines(from), fetchOI(from), fetchDaily().catch(() => {}), fetchFunding().catch(() => {}), fetchFundV().catch(() => {}), fetchTicker().catch(() => {})]);
       B.C = C; processCandles(); B.err = null;
     } catch (e) { B.err = "Bybit niet bereikbaar, nieuwe poging bij de volgende kaars"; }
     B.busy = false; schedule(); render(true);
@@ -432,7 +453,8 @@
         <span class="${u >= 0 ? "up" : "down"} bpnl">${sg(u)} USDT (${sg(roe, 1)}%)</span></div>
         <div class="bpos-g"><span>Entry <b>${fp(pos.entry)}</b></span><span>Nu <b>${fp(p)}</b></span><span>Grootte <b>${pos.qty.toFixed(4).replace(".", ",")} BTC</b></span>
         <span>Marge <b>${usdt(pos.margin)}</b></span><span>Stop <b class="down">${fp(pos.sl)}</b> ${pos.trail ? "(trailing)" : pos.tp1Hit ? "(break-even)" : "(ATR)"}</span>
-        <span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span><span>Liquidatie <b>${fp(pos.liq)}</b></span></div></div>`;
+        <span>TP1 <b>${fp(pos.tp1)}</b> ${pos.tp1Hit ? "✓" : ""}</span><span>TP2 <b>${fp(pos.tp2)}</b> ${pos.tp2Hit ? "✓" : ""}</span><span>Liquidatie <b>${fp(pos.liq)}</b></span>
+        <span>Funding via <b>${VENUES[pos.venue || "bybit"]}</b></span><span>Funding tot nu <b class="${pos.fund >= 0 ? "" : "down"}">${sg(pos.fund)} USDT</b></span></div></div>`;
     } else if (s.order && p) {
       const o = s.order;
       $b("bot-pos").innerHTML = `<div class="bpos ${o.side === "LONG" ? "long" : "short"}"><div class="bpos-h"><b>⏳ Limietorder ${o.side} ${o.lev}×</b>
