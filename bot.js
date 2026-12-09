@@ -2,7 +2,8 @@
  *
  * v3 (actief): SCHAKELAAR LONG / SHORT / WAIT op de 12-uurskaart (EMA20 vs EMA50 met 1% marge, op de laatst
  * afgesloten 12u-kaars). LONG → long vasthouden, SHORT → short vasthouden, WAIT → geen positie. Stop en
- * meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht. 2,5% risico, max 3×.
+ * meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht. 5% risico, max 3×,
+ * marge per positie tussen 200 en 500 USDT.
  * Getest sept 2020 – dec 2026: ca. +60%, grootste daling ca. 26%, ~54 trades per jaar.
  * De agents hieronder rekenen nog mee als informatie op het scherm, maar beslissen niet meer.
  *
@@ -23,7 +24,7 @@
 "use strict";
 (function () {
   const TF = 60, TFMS = TF * 60000, KEY = "btc-paperbot-v3";
-  const START_BAL = 1000, RISK = 0.025, FEE = 0.00055, MM = 0.005, WARMUP = 300;
+  const START_BAL = 1000, RISK = 0.05, FEE = 0.00055, MM = 0.005, WARMUP = 300;
   // Orders: instap met een limietorder (maker-fee) op een pullback van PULL × ATR onder (long) / boven (short) de slotkoers,
   // TTL uur geldig. TP1/TP2 zijn ook limietorders (maker). Stops blijven stop-market (taker). PULL < 0 = market-instap.
   // Getest (9 fases): pullback-instap (0–1,5× ATR, met/zonder market-terugval) was gemiddeld níet beter dan market,
@@ -34,7 +35,7 @@
   // Getest sept 2020 – dec 2026 (1u-Bollinger en 20-dagen-range, diverse instellingen): verliesgevend in elke variant → uit.
   // type "bb" = Bollinger + RSI; type "liq" = handelen tussen de twee grootste geschatte liquidatieclusters:
   // de prijs veegt een cluster weg en sluit er weer voorbij (liquidity sweep) → instap richting het grootste cluster aan de overkant.
-  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3 };
+  const SWITCH = { on: true, hours: 12, margin: 0.01, mult: 2.5, lev: 3, mMin: 200, mMax: 500 }; // marge per positie 200–500 USDT
   // 12u-kaarsen uit de 1u-kaarsen; per kaars EMA20/EMA50, ATR(14) en de stand van de schakelaar
   function switchBars(C) {
     const P = SWITCH.hours * 36e5, bars = [], idx = new Map();
@@ -360,6 +361,8 @@
     const liqDist = e * (1 / d.lev - MM); if (dist > liqDist * 0.8) dist = liqDist * 0.8;
     let qty = (s.bal * RISK * (rg ? RG.risk : 1)) / dist;
     const maxN = s.bal * d.lev * (hd ? 1 : 0.95); if (qty * e > maxN) qty = maxN / e;
+    if (hd) { // marge (= positiewaarde / hefboom) tussen mMin en mMax USDT, en nooit meer dan 95% van de balans
+      const mg = Math.min(Math.max((qty * e) / d.lev, Math.min(SWITCH.mMin, s.bal * 0.95)), SWITCH.mMax, s.bal * 0.95); qty = (mg * d.lev) / e; }
     const fee = qty * e * (maker ? MAKER : FEE);
     s.bal -= fee;
     s.pos = { side: d.act, entry: e, qty, q0: qty, lev: d.lev, margin: (qty * e) / d.lev, sl: e - dir * dist, R: dist,

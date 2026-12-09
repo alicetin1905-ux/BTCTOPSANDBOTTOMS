@@ -96,8 +96,8 @@ Onderaan de Live-tab draait een gesimuleerde trading bot (`bot.js`) op 1-uurskaa
 
 - **Schakelaar LONG / SHORT / WAIT** op de 12-uurskaart: EMA20 > 1% boven EMA50 en slot boven EMA50 = LONG, omgekeerd = SHORT, anders WAIT. Telkens op basis van de laatst afgesloten 12u-kaars.
 - **Per stand**: LONG = long vasthouden, SHORT = short vasthouden, WAIT = geen positie. Stop en meeschuivende stop op 2,5× de 12u-ATR; wisselt de schakelaar, dan gaat de positie dicht.
-- **Risico**: start 1.000 USDT, 2,5% risico per trade, max 3× hefboom. Taker-fee 0,055% en funding (via het contract met de goedkoopste funding: Bybit USDT, Bybit USDC of Binance).
+- **Risico**: start 1.000 USDT, 5% risico per trade, max 3× hefboom, marge per positie 200–500 USDT. Taker-fee 0,055% en funding (via het contract met de goedkoopste funding: Bybit USDT, Bybit USDC of Binance).
 - **De 5 agents** (trend, momentum, volume, liquidaties, funding/OI) staan er nog als informatie, maar beslissen niet mee.
-- **Doorlopende backtest sept 2020 – dec 2026**: +66%, max daling 26%, ~54 trades per jaar, winst in 5 van de 7 jaren. Beide helften (2020–2022 en 2023–nu) winstgevend, en ook met een 8u- of 16u-schakelaar of een andere stop blijft het positief.
+- **Doorlopende backtest sept 2020 – dec 2026**: +131%, max daling 49% (met 2,5% risico zonder margegrenzen: +66%, max daling 26%), ~54 trades per jaar, winst in 5 van de 7 jaren. Beide helften (2020–2022 en 2023–nu) winstgevend, en ook met een 8u- of 16u-schakelaar of een andere stop blijft het positief.
 - **Wat getest is en niet werkte**: de agents als beslissers (15m en 1u, met en zonder dag-trendfilter), pullback- en uitbraak-instappen, limietorder-instappen, drie range-strategieën (Bollinger, 20-dagenrange, tussen liquidatieclusters) en schakelaars op de 4u-kaart (te veel ruis). De oude code staat nog in `bot.js` (`SWITCH.on = false` voor de agent-versie, `RG` voor range).
 - De status staat in `localStorage` van het toestel. De bot draait als de app open is en speelt bij het openen de gemiste uren na.
