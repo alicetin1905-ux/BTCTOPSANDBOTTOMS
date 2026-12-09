@@ -9,6 +9,15 @@
   "day": null
  },
  {
+  "date": "2009-01-12",
+  "type": "neu",
+  "title": "Eerste transactie",
+  "text": "Satoshi Nakamoto stuurt 10 BTC naar Hal Finney (blok 170): de eerste bitcoin-transactie tussen twee personen.",
+  "price": null,
+  "change_30d": null,
+  "day": null
+ },
+ {
   "date": "2010-05-22",
   "type": "neu",
   "title": "Bitcoin Pizza Day",
@@ -36,6 +45,15 @@
   "day": null
  },
  {
+  "date": "2011-04-23",
+  "type": "neu",
+  "title": "Satoshi verdwijnt",
+  "text": "In een van zijn laatste berichten schrijft Satoshi Nakamoto dat hij 'met andere dingen bezig' is. Daarna trekt de bedenker van Bitcoin zich volledig terug uit de openbaarheid.",
+  "price": 1.38,
+  "change_30d": 393.5,
+  "day": null
+ },
+ {
   "date": "2011-06-19",
   "type": "neg",
   "title": "Mt.Gox gehackt",
@@ -54,6 +72,19 @@
   "day": {
    "high": 47.0,
    "low": 46.6,
+   "src": "Bitstamp"
+  }
+ },
+ {
+  "date": "2013-04-01",
+  "type": "pos",
+  "title": "BTC voor het eerst > $100",
+  "text": "Na de bankencrisis op Cyprus stijgt bitcoin voor het eerst boven $100. Steeds meer handelsplatforms en webshops beginnen bitcoin te aanvaarden.",
+  "price": 93.25,
+  "change_30d": 49.1,
+  "day": {
+   "high": 106.5,
+   "low": 93.7,
    "src": "Bitstamp"
   }
  },
@@ -210,6 +241,19 @@
   "day": {
    "high": 11635.0,
    "low": 10263.3,
+   "src": "Bitstamp"
+  }
+ },
+ {
+  "date": "2018-03-15",
+  "type": "pos",
+  "title": "Lightning Network live",
+  "text": "De eerste bètaversie van het Lightning Network (lnd) draait op het echte Bitcoin-netwerk: snelle en goedkope betalingen buiten de blockchain om. Midden in de cryptowinter.",
+  "price": 8215.0,
+  "change_30d": -3.9,
+  "day": {
+   "high": 8425.0,
+   "low": 7682.0,
    "src": "Bitstamp"
   }
  },
@@ -548,6 +592,19 @@
   "day": {
    "high": 104698.8,
    "low": 90530.0,
+   "src": "Bybit .P"
+  }
+ },
+ {
+  "date": "2024-12-30",
+  "type": "neu",
+  "title": "MiCA volledig van kracht",
+  "text": "De Europese cryptowet MiCA geldt nu voor alle cryptobedrijven in de EU (vergunning, toezicht, regels voor stablecoins). Duidelijkere regels voor Europese beleggers.",
+  "price": 93536.0,
+  "change_30d": 8.3,
+  "day": {
+   "high": 95000.0,
+   "low": 91463.7,
    "src": "Bybit .P"
   }
  },
