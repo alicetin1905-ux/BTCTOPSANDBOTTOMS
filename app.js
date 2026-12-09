@@ -168,7 +168,8 @@ async function livePrice() {
   if (S.weeks) {
     const w = S.weeks[S.weeks.length - 1];
     w.c = L.p; w.h = Math.max(w.h, L.p); w.l = Math.min(w.l, L.p);
-    if (Date.now() - lastChartRefresh > 120000) { lastChartRefresh = Date.now(); addMAs(S.weeks); buildWeekly(); }
+    liveDay(S.days, L.p);
+    if (Date.now() - lastChartRefresh > 120000) { lastChartRefresh = Date.now(); addMAs(S.weeks); if (S.days) addMAs(S.days); buildWeekly(); }
     else renderWkStats();
   }
 }
@@ -307,6 +308,41 @@ function startWS() {
 
 /* ---------------------------------------------------------------- WEEKGRAFIEK */
 const WK_RANGES = { "6m": 26, "1j": 52, "2j": 104, "4j": 208, alles: 0 };
+const DY_RANGES = { "1m": 30, "3m": 91, "6m": 182, "1j": 365, "2j": 730 };
+S.wkTF = "w"; S.wkR = { w: "2j", d: "3m" };
+const isDay = () => S.wkTF === "d";
+const curCandles = () => (isDay() ? S.days : S.weeks);
+function wkChips() {
+  const R = isDay() ? DY_RANGES : WK_RANGES, cur = S.wkR[S.wkTF];
+  $("#wk-ranges").innerHTML = Object.keys(R).map((k) => `<button data-r="${k}"${k === cur ? ' class="on"' : ""}>${k === "alles" ? "Alles" : k}</button>`).join("");
+  document.querySelectorAll("#wk-tf button").forEach((b) => b.classList.toggle("on", b.dataset.tf === S.wkTF));
+  document.querySelectorAll(".wk-u").forEach((x, i) => (x.textContent = (i ? "200" : "50") + (isDay() ? "D" : "W")));
+}
+// dagkaarsen: Bitstamp (vóór 2020) + Bybit .P uit data/ohlc_daily.json, aangevuld met verse Bybit-dagkaarsen en de live prijs
+let daysLoading = null;
+function loadDays() {
+  return daysLoading || (daysLoading = (async () => {
+    const m = new Map(), put = (d, o, h, l, c, src) => m.set(Math.round(ms(d) / DAY), { o, h, l, c, src });
+    try { const raw = await getJSON("data/ohlc_daily.json"); for (const r of raw.bitstamp || []) put(...r, "s"); for (const r of raw.bybit || []) put(...r, "b"); } catch (e) {}
+    try {
+      const r = await fetch("https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&limit=200", { cache: "no-store" });
+      for (const x of (await r.json()).result.list || []) m.set(Math.round(+x[0] / DAY), { o: +x[1], h: +x[2], l: +x[3], c: +x[4], src: "b" });
+    } catch (e) {}
+    if (!m.size) { daysLoading = null; throw new Error("geen dagdata"); }
+    const out = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([ws, v]) => ({ ws, ...v }));
+    liveDay(out, S.summary.now.price);
+    const lastDay = S.prices[S.prices.length - 1][0];
+    for (const w of out) w.rp = rpAt(Math.min(w.ws, lastDay + 1));
+    addMAs(out);
+    return (S.days = out);
+  })());
+}
+function liveDay(D, p) { // lopende dag met de live prijs (nieuwe UTC-dag → nieuwe kaars)
+  if (!D || !D.length || !p) return;
+  const today = Math.floor(Date.now() / DAY), last = D[D.length - 1];
+  if (today > last.ws) D.push({ ws: today, o: last.c, h: Math.max(last.c, p), l: Math.min(last.c, p), c: p, src: "b", rp: last.rp });
+  else if (today === last.ws) { last.c = p; last.h = Math.max(last.h, p); last.l = Math.min(last.l, p); }
+}
 const wkLayers = { ma50: true, ma200: true, rp: true, lvl: true, ev: true };
 
 function weeklyCandles() {
@@ -350,6 +386,10 @@ function addMAs(W) {
 }
 function wkTicks(axis) {
   const a = new Date(axis.min), b = new Date(axis.max), out = [];
+  if (axis.max - axis.min < 50 * DAY) { // korte periode: elke maandag
+    for (let d = Math.ceil(axis.min / DAY); d * DAY <= axis.max; d++) if ((d + 3) % 7 === 0) out.push({ value: d * DAY });
+    axis.ticks = out; return;
+  }
   const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
   const step = months <= 8 ? 1 : months <= 15 ? 2 : months <= 40 ? 3 : months <= 150 ? 12 : 24;
   for (let y = a.getUTCFullYear(); y <= b.getUTCFullYear(); y++) for (let m = 0; m < 12; m++) {
@@ -358,19 +398,24 @@ function wkTicks(axis) {
   }
   axis.ticks = out;
 }
-const wkTickLabel = (v) => { const d = new Date(v); return d.getUTCMonth() === 0 ? String(d.getUTCFullYear()) : d.toLocaleDateString("nl-BE", { month: "short", timeZone: "UTC" }).replace(".", ""); };
+const wkTickLabel = (v) => { const d = new Date(v);
+  if (d.getUTCDate() !== 1) return d.toLocaleDateString("nl-BE", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "");
+  return d.getUTCMonth() === 0 ? String(d.getUTCFullYear()) : d.toLocaleDateString("nl-BE", { month: "short", timeZone: "UTC" }).replace(".", ""); };
 const wkDate = (w) => new Date(w.ws * DAY).toISOString().slice(0, 10);
 
 function buildWeekly() {
   if (!S.weeks) S.weeks = weeklyCandles();
-  const W = S.weeks, s = S.summary, r = S.wkRange || "2j";
-  const vis = WK_RANGES[r] ? W.slice(-WK_RANGES[r]) : W;
+  if (!$("#wk-ranges").children.length) wkChips();
+  const D = isDay();
+  if (D && !S.days) { $("#wk-info").textContent = "Dagkaarsen worden geladen…"; loadDays().then(() => isDay() && buildWeekly()).catch(() => { $("#wk-info").textContent = "Dagkaarsen konden niet geladen worden."; }); renderRsi(); return; }
+  const W = curCandles(), s = S.summary, r = S.wkR[S.wkTF];
+  const n = (D ? DY_RANGES : WK_RANGES)[r], vis = n ? W.slice(-n) : W;
   const C = { pos: css("--pos"), neg: css("--neg"), neu: css("--neu"), ath: css("--ath"), atl: css("--atl"), hal: css("--halving"),
     ma50: css("--ma50"), ma200: css("--ma200"), rp: css("--rp"), muted: css("--muted"), line: css("--line"), text: css("--text"), card: css("--card"), accent: css("--accent") };
-  const X = (w) => (w.ws + 3.5) * DAY;
+  const X = (w) => (w.ws + (D ? 0.5 : 3.5)) * DAY;
   const span = X(vis[vis.length - 1]) - X(vis[0]);
-  const xMin = X(vis[0]) - 5 * DAY, xMax = X(vis[vis.length - 1]) + Math.max(9 * DAY, span * 0.03);
-  const logY = vis.length > 120;
+  const xMin = X(vis[0]) - (D ? 1 : 5) * DAY, xMax = X(vis[vis.length - 1]) + Math.max((D ? 1.5 : 9) * DAY, span * 0.03);
+  const logY = D ? false : vis.length > 120;
 
   // y-bereik: kaarsen + zichtbare gemiddelden
   let lo = Infinity, hi = 0;
@@ -386,8 +431,8 @@ function buildWeekly() {
       barThickness: 1, grouped: false, order: 3 },
     { type: "bar", label: "week", data: vis.map((w) => ({ x: X(w), y: [Math.min(w.o, w.c), Math.max(w.o, w.c)], w })),
       backgroundColor: vis.map((w) => (w.c >= w.o ? C.pos : C.neg)), barPercentage: 0.78, categoryPercentage: 1, minBarLength: 1.5, grouped: false, order: 2 },
-    { type: "line", label: "50W-gem.", data: data("ma50"), parsing: false, borderColor: C.ma50, borderWidth: 1.6, pointRadius: 0, hidden: !wkLayers.ma50, order: 1 },
-    { type: "line", label: "200W-gem.", data: data("ma200"), parsing: false, borderColor: C.ma200, borderWidth: 1.8, pointRadius: 0, hidden: !wkLayers.ma200, order: 1 },
+    { type: "line", label: "50-gem.", data: data("ma50"), parsing: false, borderColor: C.ma50, borderWidth: 1.6, pointRadius: 0, hidden: !wkLayers.ma50, order: 1 },
+    { type: "line", label: "200-gem.", data: data("ma200"), parsing: false, borderColor: C.ma200, borderWidth: 1.8, pointRadius: 0, hidden: !wkLayers.ma200, order: 1 },
     { type: "line", label: "Realized price", data: data("rp"), parsing: false, borderColor: C.rp, borderWidth: 1.6, borderDash: [6, 3], pointRadius: 0, hidden: !wkLayers.rp, order: 1 },
   ];
 
@@ -458,11 +503,12 @@ function wkPick(e, chart) {
   if (hit) { S.wkPicked = true; showWk(chart.data.datasets[1].data[hit.index].w); }
 }
 function showWk(w) {
-  const i = S.weeks.indexOf(w), prev = S.weeks[i - 1], ch = prev ? (w.c / prev.c - 1) * 100 : null;
-  const cur = i === S.weeks.length - 1;
-  $("#wk-info").innerHTML = `<b>Week van ${dt(wkDate(w))}</b>${cur ? " (lopend)" : ""} · <span class="${cls(ch)}"><b>${pct1(ch)}</b></span><br>
+  const A = curCandles() || S.weeks, D = isDay(), u = D ? "D" : "W";
+  const i = A.indexOf(w), prev = A[i - 1], ch = prev ? (w.c / prev.c - 1) * 100 : null;
+  const cur = i === A.length - 1;
+  $("#wk-info").innerHTML = `<b>${D ? new Date(w.ws * DAY).toLocaleDateString("nl-BE", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "Week van " + dt(wkDate(w))}</b>${cur ? (D ? " (vandaag, lopend)" : " (lopend)") : ""} · <span class="${cls(ch)}"><b>${pct1(ch)}</b></span><br>
     Open ${usd(w.o)} · Hoog ${usd(w.h)} · Laag ${usd(w.l)} · Slot ${usd(w.c)}` +
-    (w.ma50 ? ` · <span style="color:var(--ma50)">50W ${usdK(w.ma50)}</span>` : "") + (w.ma200 ? ` · <span style="color:var(--ma200)">200W ${usdK(w.ma200)}</span>` : "") + (w.rp ? ` · <span style="color:var(--rp)">Realized ${usdK(w.rp)}</span>` : "") +
+    (w.ma50 ? ` · <span style="color:var(--ma50)">50${u} ${usdK(w.ma50)}</span>` : "") + (w.ma200 ? ` · <span style="color:var(--ma200)">200${u} ${usdK(w.ma200)}</span>` : "") + (w.rp ? ` · <span style="color:var(--rp)">Realized ${usdK(w.rp)}</span>` : "") +
     (w.src === "b" ? ' · <span class="muted">Bybit .P</span>' : w.src === "s" ? ' · <span class="muted">Bitstamp</span>' : ' · <span class="muted">daggemiddelden</span>');
 }
 function showWkEvent(e) {
@@ -472,16 +518,16 @@ function showWkEvent(e) {
     (e.change_30d != null ? ` · 30d <span class="${cls(e.change_30d)}">${pct(e.change_30d)}</span>` : "") + `<br>${esc(e.text)}`;
 }
 function renderWkStats() {
-  const W = S.weeks, w = W[W.length - 1], p = W[W.length - 2];
+  const D = isDay() && S.days, W = D ? S.days : S.weeks, w = W[W.length - 1], p = W[W.length - 2], u = D ? "D" : "W";
   const streak = (() => { let n = 0; const dir = Math.sign(w.c - p.c); for (let i = W.length - 1; i > 0 && Math.sign(W[i].c - W[i - 1].c) === dir; i--) n++; return dir * n; })();
   const rel = (m) => (m ? (w.c / m - 1) * 100 : null);
   const items = [
-    ["Deze week (lopend)", pct1((w.c / p.c - 1) * 100), `${usdK(p.c)} → ${usdK(w.c)}`, cls(w.c - p.c)],
-    ["Reeks", `${Math.abs(streak)} ${Math.abs(streak) === 1 ? "week" : "weken"} ${streak >= 0 ? "▲" : "▼"}`, "op rij hoger/lager", streak >= 0 ? "up" : "down"],
-    ["t.o.v. 50W-gem.", pct(rel(w.ma50)), w.ma50 ? usd(Math.round(w.ma50)) : "–", cls(rel(w.ma50))],
-    ["t.o.v. 200W-gem.", pct(rel(w.ma200)), (w.ma200 ? usd(Math.round(w.ma200)) : "–") + " · bodems raakten dit vaak", cls(rel(w.ma200))],
+    [D ? "Vandaag (lopend)" : "Deze week (lopend)", pct1((w.c / p.c - 1) * 100), `${usdK(p.c)} → ${usdK(w.c)}`, cls(w.c - p.c)],
+    ["Reeks", `${Math.abs(streak)} ${D ? (Math.abs(streak) === 1 ? "dag" : "dagen") : Math.abs(streak) === 1 ? "week" : "weken"} ${streak >= 0 ? "▲" : "▼"}`, "op rij hoger/lager", streak >= 0 ? "up" : "down"],
+    [`t.o.v. 50${u}-gem.`, pct(rel(w.ma50)), w.ma50 ? usd(Math.round(w.ma50)) : "–", cls(rel(w.ma50))],
+    [`t.o.v. 200${u}-gem.`, pct(rel(w.ma200)), (w.ma200 ? usd(Math.round(w.ma200)) : "–") + (D ? " · trendgrens bij traders" : " · bodems raakten dit vaak"), cls(rel(w.ma200))],
     ["t.o.v. realized price", pct(rel(w.rp)), (w.rp ? usd(Math.round(w.rp)) : "–") + " · gem. aankoopprijs", cls(rel(w.rp))],
-    ["Weekbereik", nf2.format((w.h / w.l - 1) * 100) + "%", `laag ${usdK(w.l)} · hoog ${usdK(w.h)}`, ""],
+    [D ? "Dagbereik" : "Weekbereik", nf2.format((w.h / w.l - 1) * 100) + "%", `laag ${usdK(w.l)} · hoog ${usdK(w.h)}`, ""],
   ];
   $("#wk-stats").innerHTML = items.map(([k, v, sub, c]) => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub}</div></div>`).join("");
 }
@@ -1139,9 +1185,13 @@ function wire() {
     for (const k in anns) if (anns[k]._layer === l) anns[k].display = layerOn[l];
     ch.update("none");
   });
+  $("#wk-tf").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || b.dataset.tf === S.wkTF) return;
+    S.wkTF = b.dataset.tf; S.wkPicked = false; wkChips(); buildWeekly();
+  });
   $("#wk-ranges").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    S.wkRange = b.dataset.r; S.wkPicked = false;
+    S.wkR[S.wkTF] = b.dataset.r; S.wkPicked = false;
     document.querySelectorAll("#wk-ranges button").forEach((x) => x.classList.toggle("on", x === b));
     buildWeekly();
   });

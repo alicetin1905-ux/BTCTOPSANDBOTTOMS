@@ -472,3 +472,9 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .bot-mini b { margin-left: auto; } .bot-mini b.up { color: var(--pos); } .bot-mini b.down { color: var(--neg); }
 .bot-mini .bm-go { color: var(--muted); font-size: 18px; line-height: 1; }
 .bpos-f { margin-top: 10px; font-size: 11px !important; }
+/* week/dag-schakelaar op de grafiek */
+.seg { display: inline-flex; flex: none; padding: 2px; border-radius: 10px; background: var(--card2); border: 1px solid var(--line); }
+.seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; padding: 5px 11px; border-radius: 8px; cursor: pointer; }
+.seg button.on { background: var(--accent); color: #fff; }
+.wk-head .chips.small button { padding: 4px 8px; }
+.wk-head .seg button { padding: 5px 9px; }
