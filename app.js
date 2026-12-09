@@ -1167,10 +1167,7 @@ function wire() {
   catch (e) { $("#updated").textContent = "kon data niet laden"; $("#tab-nu").insertAdjacentHTML("afterbegin", `<div class="card">Kon de data niet laden (${esc(e.message)}). Draai eerst <code>python3 update.py</code>.</div>`); return; }
   if (window.Chart && window.ChartZoom) Chart.register(window.ChartZoom);
   renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
-  let t = "nu"; try { t = localStorage.getItem("btc-tab") || "nu"; } catch (e) {}
-  if (t === "grafiek") t = "cyclus"; // oude tabnaam
-  if (!document.getElementById("tab-" + t)) t = "nu";
-  showTab(t);
+  showTab("nu"); // app opent altijd op de Live-tab
   startLive();
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
