@@ -240,8 +240,49 @@ table.fngt { min-width: 0; margin-top: 4px; }
 .fngt th, .fngt td { padding: 7px 4px; }
 
 /* ---------- Paper Trade Bot ---------- */
-.bot-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bot-h h2 { margin: 0; }
+.bot-h { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bot-h h2 { margin: 0; flex: 1; }
+.bot-chev { color: var(--muted); font-size: 20px; line-height: 1; transition: transform .2s; }
+#bot.open .bot-chev { transform: rotate(90deg); }
+.bot-more { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); animation: fade .25s ease-out; }
+/* schakelbord: compacte live tegels verbonden met draden */
+.bboard { position: relative; margin-top: 10px; padding: 10px 6px 4px 14px; border-radius: 14px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--muted) 22%, transparent) 1px, transparent 0) 0 0 / 14px 14px, var(--card2); }
+.bwires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.bwires path { fill: none; stroke-linecap: round; }
+.wb { stroke: var(--line); stroke-width: 2.5; }
+.wb.a { stroke: color-mix(in srgb, var(--accent) 35%, var(--line)); } .wb.p { stroke: color-mix(in srgb, var(--pos) 35%, var(--line)); } .wb.n { stroke: color-mix(in srgb, var(--neg) 35%, var(--line)); }
+.wp { stroke-width: 2.5; stroke-dasharray: 5 25; animation: wflow 1s linear infinite; }
+.wp.off { display: none; }
+.wp.a { stroke: var(--accent); } .wp.p { stroke: var(--pos); } .wp.n { stroke: var(--neg); } .wp.z { stroke: var(--neu); stroke-dasharray: 3 27; opacity: .7; }
+@keyframes wflow { to { stroke-dashoffset: -30; } }
+.brow { position: relative; display: grid; gap: 7px; }
+.brow + .brow { margin-top: 30px; }
+.brow.r1 { grid-template-columns: minmax(0, 150px); justify-content: center; }
+.brow.r2 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.brow.r3 { grid-template-columns: 1fr 1.15fr 1fr; gap: 18px; }
+.brow.r4 { grid-template-columns: minmax(0, 140px); justify-content: center; }
+.bt { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; padding: 7px 4px; border-radius: 11px; text-align: center;
+  background: var(--card); border: 1.5px solid var(--line); box-shadow: 0 1px 0 rgba(0,0,0,.04); transition: border-color .3s, box-shadow .3s; }
+.bt .btk { font-size: 8.5px; font-weight: 800; letter-spacing: .6px; color: var(--muted); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bt .btv { font-size: 14px; font-weight: 800; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bt .bts { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-variant-numeric: tabular-nums; }
+.bt .bts:empty { display: none; }
+.bt.ag { padding: 6px 2px; } .bt.ag .btv { font-size: 13px; }
+.bt.hub { padding: 9px 4px; border-width: 2px; } .bt.hub .btv { font-size: 19px; }
+.bt.p, .bt.l { border-color: var(--pos); box-shadow: 0 0 10px color-mix(in srgb, var(--pos) 30%, transparent); } .bt.p .btv, .bt.l .btv { color: var(--pos); }
+.bt.n, .bt.s { border-color: var(--neg); box-shadow: 0 0 10px color-mix(in srgb, var(--neg) 30%, transparent); } .bt.n .btv, .bt.s .btv { color: var(--neg); }
+.bt.a { border-color: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 30%, transparent); }
+.bt.x { border-color: var(--neg); } .bt.x .btk { color: var(--neg); }
+.bt.win .bts { color: var(--pos); } .bt.loss .bts { color: var(--neg); }
+.bt.hub.l, .bt.hub.s, .bt.hub.p, .bt.hub.n { animation: hubb 2s ease-in-out infinite; }
+@keyframes hubb { 50% { transform: scale(1.04); } }
+.bt.src::before { content: ""; position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--pos); animation: ldot 1.6s ease-in-out infinite; }
+.bt.src.x::before { background: var(--neg); animation: none; }
+.bt.tick .btv { animation: tickU .6s ease-out; } .bt.tick.dn .btv { animation-name: tickD; }
+@keyframes tickU { from { color: var(--pos); } } @keyframes tickD { from { color: var(--neg); } }
+.bhint { position: relative; z-index: 1; text-align: center; font-size: 11px; color: var(--muted); margin: 10px 0 2px; }
+@media (prefers-reduced-motion: reduce) { .wp { animation: none; } .bt.hub { animation: none !important; } }
 .bot-sub { font-size: 11px; margin: 2px 0 8px; }
 #bot .k { font-size: 11px; color: var(--muted); }
 #bot .s { font-size: 11.5px; color: var(--muted); line-height: 1.35; }

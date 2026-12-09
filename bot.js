@@ -681,6 +681,92 @@
     const ncd = $b("nt-cd");
     if (ncd && B.next) { const left = B.next - Date.now(); ncd.textContent = cd(left); $b("nt-pg").style.width = Math.max(0, Math.min(100, 100 - (left / TFMS) * 100)).toFixed(2) + "%"; }
   }
+  /* ------------------------------------------------------------ schakelbord: compacte live tegels met draden */
+  const AGK = ["trend", "mom", "vol", "liq", "fund"], AGS = { trend: "Trend", mom: "Mom.", vol: "Volume", liq: "Liq.", fund: "Funding" };
+  const WIRES = ["s0", "s1", "s2", "s3", "s4", "ssw", "a0", "a1", "a2", "a3", "a4", "swh", "hp", "pb"];
+  function boardInit() {
+    const el = $b("bot-board"); if (!el || el.dataset.ok) return; el.dataset.ok = 1;
+    const t = (id, cls = "") => `<div class="bt ${cls}" id="${id}"><span class="btk"></span><b class="btv"></b><span class="bts"></span></div>`;
+    el.innerHTML = `<svg class="bwires" aria-hidden="true"><defs><filter id="wglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        ${WIRES.map((w) => `<path class="wb" id="w-${w}-b"/><path class="wp off" id="w-${w}" filter="url(#wglow)"/>`).join("")}</svg>
+      <div class="brow r1">${t("bt-src", "src")}</div>
+      <div class="brow r2">${AGK.map((k) => t("bt-" + k, "ag")).join("")}</div>
+      <div class="brow r3">${t("bt-sw")}${t("bt-hub", "hub")}${t("bt-pos")}</div>
+      <div class="brow r4">${t("bt-bal")}</div>
+      <div class="bhint" id="bt-hint"></div>`;
+    if (window.ResizeObserver) new ResizeObserver(() => wiresLayout()).observe(el);
+  }
+  function wiresLayout() {
+    const el = $b("bot-board"); if (!el || !el.offsetWidth) return;
+    const o = el.getBoundingClientRect(), R = (id) => { const r = $b(id).getBoundingClientRect(), l = r.left - o.left, t = r.top - o.top;
+      return { l, t, r: l + r.width, b: t + r.height, w: r.width, cx: l + r.width / 2, cy: t + r.height / 2 }; };
+    const src = R("bt-src"), sw = R("bt-sw"), hub = R("bt-hub"), pos = R("bt-pos"), bal = R("bt-bal"), f = (v) => v.toFixed(1);
+    const curve = (x1, y1, x2, y2) => { const m = (y1 + y2) / 2; return `M${f(x1)} ${f(y1)} C${f(x1)} ${f(m)} ${f(x2)} ${f(m)} ${f(x2)} ${f(y2)}`; };
+    const d = {};
+    AGK.forEach((k, i) => { const a = R("bt-" + k);
+      d["s" + i] = curve(src.cx + (i - 2) * 14, src.b, a.cx, a.t);
+      d["a" + i] = curve(a.cx, a.b, hub.l + (hub.w * (i + 1)) / 6, hub.t); });
+    const x0 = 5, rr = 6;
+    d.ssw = `M${f(src.l)} ${f(src.cy)} H${f(x0 + rr)} Q${x0} ${f(src.cy)} ${x0} ${f(src.cy + rr)} V${f(sw.cy - rr)} Q${x0} ${f(sw.cy)} ${f(x0 + rr)} ${f(sw.cy)} H${f(sw.l)}`;
+    d.swh = `M${f(sw.r)} ${f(sw.cy)} H${f(hub.l)}`;
+    d.hp = `M${f(hub.r)} ${f(hub.cy)} H${f(pos.l)}`;
+    d.pb = `M${f(pos.cx)} ${f(pos.b)} C${f(pos.cx)} ${f(bal.cy)} ${f(pos.cx)} ${f(bal.cy)} ${f(bal.r)} ${f(bal.cy)}`;
+    for (const w of WIRES) { $b("w-" + w).setAttribute("d", d[w]); $b("w-" + w + "-b").setAttribute("d", d[w]); }
+  }
+  // c: a (data) / p (koop) / n (verkoop) / z (neutraal) / off · v: sterkte 0..100 → snelheid
+  function wire(w, c, v = 50) {
+    const el = $b("w-" + w); if (!el) return;
+    const cls = "wp " + c; if (el.getAttribute("class") !== cls) el.setAttribute("class", cls);
+    const dur = (1.9 - (Math.min(Math.abs(v), 100) / 100) * 1.4).toFixed(2) + "s"; if (el.style.animationDuration !== dur) el.style.animationDuration = dur;
+    const b = $b("w-" + w + "-b"), bc = "wb " + (c === "off" ? "" : c); if (b.getAttribute("class") !== bc) b.setAttribute("class", bc);
+  }
+  function tile(id, k, v, s, cls) {
+    const el = $b(id); if (!el) return;
+    const c = "bt " + (el.classList.contains("ag") ? "ag " : el.classList.contains("hub") ? "hub " : el.classList.contains("src") ? "src " : "") + (cls || "");
+    if (el.className !== c) el.className = c;
+    const [a, b, d] = el.children;
+    if (a.textContent !== k) a.textContent = k;
+    if (b.innerHTML !== v) b.innerHTML = v;
+    if (d.textContent !== (s || "")) d.textContent = s || "";
+  }
+  const sc3 = (v) => (v >= 10 ? "p" : v <= -10 ? "n" : "z");
+  function boardRender(p, e, ret, pos, u, d) {
+    boardInit(); if (!$b("bt-src")) return;
+    const s = B.st, off = !!B.err;
+    // bron
+    tile("bt-src", off ? "BYBIT · OFFLINE" : "BYBIT · LIVE", p ? fp(p) : "…", off ? "nieuwe poging " + tm(B.next || Date.now()) : "BTCUSDT.P", off ? "x" : "a");
+    if (p && B.lastP && p !== B.lastP && !off) { const el = $b("bt-src"); el.classList.remove("tick", "dn"); void el.offsetWidth; el.classList.add("tick"); if (p < B.lastP) el.classList.add("dn"); }
+    B.lastP = p;
+    // subagenten
+    AGK.forEach((k, i) => { const v = d && d.ag[k] ? d.ag[k].s : null, c = v == null ? "z" : sc3(v);
+      tile("bt-" + k, AGS[k], v == null ? "…" : (v > 0 ? "+" : "") + v, "", c);
+      wire("s" + i, off ? "off" : "a", 60); wire("a" + i, off || v == null ? "off" : c, v || 0); });
+    // 12u-filter
+    const L = d && d.mode === "hold" ? swLive(p) : null, reg = d ? d.reg : 0;
+    tile("bt-sw", "12U-TREND", d ? regTxt(reg) : "…", L ? `${pct(L.fb.sp, 1)} · ${cd(L.end - Date.now()).replace(/ \d+s$/, "")}` : "", reg > 0 ? "p" : reg < 0 ? "n" : "z");
+    wire("ssw", off ? "off" : "a", 40); wire("swh", off || !d ? "off" : reg > 0 ? "p" : reg < 0 ? "n" : "z", d && d.sp != null ? Math.abs(d.sp) * 1500 : 0);
+    // hoofdagent
+    const ok = d && d.reg && d.enter, hs = !d ? "" : pos ? "in trade" : !d.reg ? "WAIT" : ok ? "akkoord ✓" : "wacht";
+    tile("bt-hub", "HOOFDAGENT", d ? (d.comp > 0 ? "+" : "") + d.comp : "…", hs, !d ? "z" : pos ? sideCls(pos.side) : ok ? sideCls(d.act) : "z");
+    const fire = pos || ok, side = pos ? pos.side : d && d.act;
+    wire("hp", off || !fire ? "off" : side === "LONG" ? "p" : "n", 70);
+    // positie
+    if (pos) tile("bt-pos", "POSITIE", `${pos.side === "LONG" ? "▲" : "▼"} ${pos.side} ${pos.lev}×`, `${sg(u)} USDT`, sideCls(pos.side) + (u >= 0 ? " win" : " loss"));
+    else tile("bt-pos", "POSITIE", "geen", s.paused ? "gepauzeerd" : d && d.reg && !d.enter ? "wacht op agents" : "—", "z");
+    wire("pb", pos && !off ? (u >= 0 ? "p" : "n") : "off", pos ? Math.min(100, (Math.abs(u) / pos.margin) * 300) : 0);
+    // balans
+    tile("bt-bal", "BALANS", usdt(e).replace(" USDT", ""), `${sg(ret)}% · USDT`, ret >= 0 ? "p" : "n");
+    const h = $b("bt-hint"), ht = off ? `⚠️ ${B.err}` : B.open ? "Tik om de details te sluiten ▴" : "Tik voor alle details ▾";
+    if (h.textContent !== ht) h.textContent = ht;
+    if (!B.wired) { B.wired = true; requestAnimationFrame(wiresLayout); }
+  }
+  function setOpen(v, scroll) {
+    B.open = v; try { localStorage.setItem("btc-paperbot-ui", v ? "1" : "0"); } catch (e) {}
+    const m = $b("bot-more"), t = $b("bot-toggle"); if (!m) return;
+    m.hidden = !v; t.setAttribute("aria-expanded", String(v)); $b("bot").classList.toggle("open", v);
+    if (v) { B.chart?.destroy(); B.chart = null; render(true); } else render(false);
+    if (scroll) $b("bot").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   function render(full) {
     if (!$b("bot") || !B.st) return;
     const s = B.st, p = B.price || (B.live && B.live.p) || (B.C.length ? B.C[B.C.length - 1].c : null), e = equity(p), st = stats();
@@ -695,6 +781,8 @@
     const mini = document.getElementById("bot-mini");
     if (mini) mini.innerHTML = `<span>🤖 Paper bot</span><span class="bm-st ${nl.c}">${pos ? `${pos.side} ${pos.lev}×` : nl.c === "w" ? (d && d.mode === "hold" && d.reg && !d.enter ? "wacht" : "geen positie") : "—"}</span>
       ${pos ? `<b class="${u >= 0 ? "up" : "down"}">${sg(u)} USDT</b>` : `<b class="${ret >= 0 ? "up" : "down"}">${sg(ret)}%</b>`}<span class="bm-go">›</span>`;
+    boardRender(p, e, ret, pos, u, d);
+    if (!B.open && !full) return;
     // open positie (live)
     if (pos && p) {
       const roe = (u / pos.margin) * 100, L = pos.side === "LONG", dStop = Math.abs(pos.sl / p - 1) * 100;
@@ -770,6 +858,11 @@
     });
   }
   function wireUI() {
+    B.open = (() => { try { return localStorage.getItem("btc-paperbot-ui") === "1"; } catch (e) { return false; } })();
+    $b("bot-more").hidden = !B.open; $b("bot-toggle").setAttribute("aria-expanded", String(B.open)); $b("bot").classList.toggle("open", B.open);
+    $b("bot-toggle").addEventListener("click", () => setOpen(!B.open));
+    $b("bot-board").addEventListener("click", () => setOpen(!B.open));
+    $b("bot-board").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!B.open); } });
     const pick = (e) => { const g = e.target.closest && e.target.closest("#bot-net .nn"); if (!g) return; B.nSel = B.nSel === g.dataset.k ? null : g.dataset.k; netSel(B.st.lastDec); };
     $b("bot-main").addEventListener("click", pick);
     $b("bot-main").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("#bot-net .nn")) { e.preventDefault(); pick(e); } });
@@ -789,6 +882,7 @@
       addEventListener("online", () => { if (B.err) setTimeout(cycle, 1500); });
     },
     onPrice,
+    open(scroll) { setOpen(true, scroll); },
     redraw() { B.chart?.destroy(); B.chart = null; render(true); },
   };
 })();
