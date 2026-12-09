@@ -30,7 +30,6 @@
       </div>
       <div class="flip" id="price" aria-live="off">–</div>
       <div class="live-sub" id="live-sub"></div>
-      <div class="phase" id="phase">–</div>
     </div>
 
     <div class="card chart-card wk-card">
@@ -51,9 +50,13 @@
       <div class="wk-info" id="wk-info">Elke kaars = 1 week met echte open/hoog/laag/slot (Bybit .P vanaf 2020, Bitstamp daarvoor). Tik op de grafiek voor details.</div>
       <div class="wk-stats" id="wk-stats"></div>
     </div>
+  </section>
 
+  <!-- ======================= CYCLUS ======================= -->
+  <section id="tab-cyclus" class="tab">
     <div class="card clock-card">
       <h2>Positie in de 4-jarige cyclus</h2>
+      <div class="phase" id="phase" style="margin:-2px 0 6px">–</div>
       <div class="clock-wrap"><svg id="clock" viewBox="-22 -4 344 308" role="img" aria-label="Cyclusklok"></svg></div>
       <div class="clock-cap" id="clock-cap"></div>
       <div class="legend-row">
@@ -71,44 +74,7 @@
     <div class="grid" id="stats"></div>
 
     <div class="card chart-card">
-      <h2>Cyclus-indicatoren</h2>
-      <div class="wk-stats" id="ind"></div>
-      <div class="chips small" id="ind-tabs" style="margin-top:10px">
-        <button data-i="mayer" class="on">Mayer-multiple</button><button data-i="mvrv">MVRV</button><button data-i="w200">Prijs ÷ 200W-gem.</button><button data-i="pi">Pi Cycle Top</button>
-      </div>
-      <div class="chart-box ind"><canvas id="indchart"></canvas></div>
-      <p class="note" id="ind-note"></p>
-    </div>
-
-    <div class="card chart-card">
-      <h2>Sentiment &amp; hefboom</h2>
-      <div class="wk-stats" id="sent"></div>
-      <div class="chips small" id="sent-tabs" style="margin-top:10px">
-        <button data-k="fng" class="on">Fear &amp; Greed</button><button data-k="oi">Open interest</button><button data-k="fund">Funding rate</button>
-      </div>
-      <div class="chart-box ind"><canvas id="sentchart"></canvas></div>
-      <p class="note" id="sent-note"></p>
-    </div>
-
-    <div class="card">
-      <h2>Vergelijking met vorige cycli</h2>
-      <div class="table-wrap"><table class="cmp" id="cmp"></table></div>
-      <p class="note">Dagen geteld vanaf de halving. Prijzen = gemiddelde dagprijs, behalve de top en bodem van de huidige cyclus: dat zijn de echte intraday-waarden op Bybit BTCUSDT.P.</p>
-    </div>
-
-    <div class="card chart-card">
-      <h2>Daling vanaf de top · alle cycli</h2>
-      <p class="note top">Elke lijn start op de top van een cyclus (dag 0 = 0%) en stopt wanneer die top terug bereikt werd. ▼ = bodem van die cyclus. Op basis van daggemiddelden.</p>
-      <div class="chart-box"><canvas id="fromtop"></canvas></div>
-      <div class="ft-info" id="ft-info"></div>
-    </div>
-
-    <div class="card" id="insight"></div>
-  </section>
-
-  <!-- ======================= GRAFIEK ======================= -->
-  <section id="tab-grafiek" class="tab">
-    <div class="card chart-card">
+      <h2>Cyclusgrafiek sinds 2010</h2>
       <div class="chips" id="ranges">
         <button data-r="all" class="on">Alles</button>
         <button data-r="c1">2010–14</button>
@@ -140,6 +106,41 @@
       <div><i class="bar" style="background:var(--ma200)"></i>200-weeks gemiddelde · <i class="bar" style="background:#38a0ff"></i>111-daags · <i class="bar" style="background:#f59e0b"></i>2× 350-daags (Pi Cycle, ◆ = kruising)</div>
       <div><i class="dot" style="background:var(--pos)"></i>Positief nieuws · <i class="dot" style="background:var(--neg)"></i>Negatief · <i class="dot" style="background:var(--neu)"></i>Neutraal</div>
     </div>
+
+    <div class="card">
+      <h2>Vergelijking met vorige cycli</h2>
+      <div class="table-wrap"><table class="cmp" id="cmp"></table></div>
+      <p class="note">Dagen geteld vanaf de halving. Prijzen = gemiddelde dagprijs, behalve de top en bodem van de huidige cyclus: dat zijn de echte intraday-waarden op Bybit BTCUSDT.P.</p>
+    </div>
+
+    <div class="card chart-card">
+      <h2>Daling vanaf de top · alle cycli</h2>
+      <p class="note top">Elke lijn start op de top van een cyclus (dag 0 = 0%) en stopt wanneer die top terug bereikt werd. ▼ = bodem van die cyclus. Op basis van daggemiddelden.</p>
+      <div class="chart-box"><canvas id="fromtop"></canvas></div>
+      <div class="ft-info" id="ft-info"></div>
+    </div>
+
+    <div class="card chart-card">
+      <h2>Cyclus-indicatoren</h2>
+      <div class="wk-stats" id="ind"></div>
+      <div class="chips small" id="ind-tabs" style="margin-top:10px">
+        <button data-i="mayer" class="on">Mayer-multiple</button><button data-i="mvrv">MVRV</button><button data-i="w200">Prijs ÷ 200W-gem.</button><button data-i="pi">Pi Cycle Top</button>
+      </div>
+      <div class="chart-box ind"><canvas id="indchart"></canvas></div>
+      <p class="note" id="ind-note"></p>
+    </div>
+
+    <div class="card chart-card">
+      <h2>Sentiment &amp; hefboom</h2>
+      <div class="wk-stats" id="sent"></div>
+      <div class="chips small" id="sent-tabs" style="margin-top:10px">
+        <button data-k="fng" class="on">Fear &amp; Greed</button><button data-k="oi">Open interest</button><button data-k="fund">Funding rate</button>
+      </div>
+      <div class="chart-box ind"><canvas id="sentchart"></canvas></div>
+      <p class="note" id="sent-note"></p>
+    </div>
+
+    <div class="card" id="insight"></div>
   </section>
 
   <!-- ======================= HALVINGS ======================= -->
@@ -177,7 +178,7 @@
 
 <nav class="bottom" id="nav">
   <button data-t="nu" class="on"><span class="navlive">●</span>Live</button>
-  <button data-t="grafiek"><span>📈</span>Grafiek</button>
+  <button data-t="cyclus"><span>🔄</span>Cyclus</button>
   <button data-t="halvings"><span>⛏</span>Halvings</button>
   <button data-t="tijdlijn"><span>☰</span>Tijdlijn</button>
   <button data-t="log"><span>🗒</span>Log</button>

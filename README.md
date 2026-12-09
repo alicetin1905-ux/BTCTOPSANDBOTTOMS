@@ -71,9 +71,9 @@ Historische patronen zijn geen garantie. Dit is geen financieel advies.
 - **Dagbereik per gebeurtenis:** intraday hoog/laag van Bybit BTCUSDT.P (vanaf maart 2020) of Bitstamp
   (vanaf 2011), bewaard in `data/ohlc_daily.json`. Kan GitHub Bybit niet bereiken, dan gebruikt de app
   de cache, en bij het openen haalt de app recente Bybit-kaarsen zelf op.
-- **Daling vanaf de top:** alle cycli uitgelijnd op hun eigen top (Live-tab).
+- **Daling vanaf de top:** alle cycli uitgelijnd op hun eigen top (Cyclus-tab).
 - **Indicatoren:** Mayer-multiple, prijs ÷ 200-weeks gemiddelde en Pi Cycle Top, berekend in de app uit
-  de dagprijzen. Op de Grafiek-tab ook als lagen (200W-gem., Pi Cycle).
+  de dagprijzen. Op de Cyclus-tab ook als lagen (200W-gem., Pi Cycle).
 
 ## Meldingen, echte weekkaarsen, MVRV en sentiment
 

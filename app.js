@@ -793,7 +793,7 @@ async function syncDeriv() {
     get("https://api.bybit.com/v5/market/funding/history?category=linear&symbol=BTCUSDT&limit=200").then((j) => { S.fundHist = j.result.list.map((x) => [+x.fundingRateTimestamp, +x.fundingRate]).reverse(); }),
     get("https://api.alternative.me/fng/?limit=1").then((j) => { S.fngLive = +j.data[0].value; }),
   ]);
-  renderSentiment(); buildSentChart();
+  renderSentiment(); if (S.charts.sent) buildSentChart();
 }
 
 /* ---------------------------------------------------------------- GRAFIEK */
@@ -924,7 +924,7 @@ function setRange(r) {
   ch.options.scales.x.min = Math.max(a, lim.min); ch.options.scales.x.max = Math.min(b, lim.max);
   ch.update("none");
   if (r === "all") { ch.options.scales.y.min = 0.03; ch.options.scales.y.max = 400000; ch.update("none"); } else fitY(ch);
-  document.querySelectorAll("#ranges button").forEach((b) => { b.classList.toggle("on", b.dataset.r === r); if (b.dataset.r === r) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+  document.querySelectorAll("#ranges button").forEach((b) => { b.classList.toggle("on", b.dataset.r === r); if (b.dataset.r === r) b.parentElement.scrollLeft = Math.max(0, b.offsetLeft - b.parentElement.offsetLeft - 8); });
 }
 
 function showInfo(m) {
@@ -1065,7 +1065,7 @@ function renderLog() {
 function showTab(t) {
   document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + t));
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-  if (t === "grafiek" && !S.charts.main) buildMain();
+  if (t === "cyclus" && !S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildSentChart(); } // pas bouwen als de tab zichtbaar is
   if (t === "halvings" && !S.charts.overlay) buildOverlay();
   try { localStorage.setItem("btc-tab", t); } catch (e) {}
   window.scrollTo(0, 0);
@@ -1102,7 +1102,7 @@ function wire() {
     renderTimeline(b.dataset.f);
   });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    drawClock(); buildWeekly(); buildIndChart(); buildFromTop(); buildSentChart(); if (S.charts.main) buildMain(); if (S.charts.overlay) buildOverlay();
+    drawClock(); buildWeekly(); if (S.charts.main) { buildMain(); buildIndChart(); buildFromTop(); buildSentChart(); } if (S.charts.overlay) buildOverlay();
   });
 }
 
@@ -1111,8 +1111,10 @@ function wire() {
   try { await load(); }
   catch (e) { $("#updated").textContent = "kon data niet laden"; $("#tab-nu").insertAdjacentHTML("afterbegin", `<div class="card">Kon de data niet laden (${esc(e.message)}). Draai eerst <code>python3 update.py</code>.</div>`); return; }
   if (window.Chart && window.ChartZoom) Chart.register(window.ChartZoom);
-  renderNow(); buildWeekly(); buildIndChart(); buildFromTop(); buildSentChart(); renderHalvingCards(); renderTimeline(); renderLog();
+  renderNow(); buildWeekly(); renderHalvingCards(); renderTimeline(); renderLog();
   let t = "nu"; try { t = localStorage.getItem("btc-tab") || "nu"; } catch (e) {}
+  if (t === "grafiek") t = "cyclus"; // oude tabnaam
+  if (!document.getElementById("tab-" + t)) t = "nu";
   showTab(t);
   startLive();
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
